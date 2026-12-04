@@ -13,7 +13,7 @@ content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="小怪獸售票">
-<meta name="monster-app-version" content="V7.8.3.3 FIX72 Free Activity Ticket">
+<meta name="monster-app-version" content="V7.8.3.3 FIX73 Mixed Ticket Time">
 <!-- V7.8.3.3 · FIX29A CONTROLLER115 COIN RESET MANAGER -->
 <!-- Preserved regression marker: V7.8.3.3 · FIX27B CONSUME POINTS 10 STEP -->
 <!-- Preserved regression marker: V7.8.3.3 · FIX27A MEMBER PIN PORTAL -->
@@ -1899,7 +1899,7 @@ content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 
 <!-- FIX25 uses the single live Enterprise status badge. -->
 
-<script src="js/cloud/cloud-order-lifecycle.js?v=770"></script>
+<script src="js/cloud/cloud-order-lifecycle.js?v=fix73"></script>
 <script src="js/cloud/v71-migration.js?v=72"></script>
 <script src="js/pwa/pwa-manager.js?v=73f1fix1"></script>
 <script>
@@ -2025,7 +2025,7 @@ content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     function updateVersionBadge() {
         var badge = document.getElementById("monsterEnterpriseStatus");
         if (!badge) return false;
-        badge.textContent = "V7.8.3.3 · FIX72 · ONLINE";
+        badge.textContent = "V7.8.3.3 · FIX73 · ONLINE";
         return true;
     }
     if (!updateVersionBadge()) {

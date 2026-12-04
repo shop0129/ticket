@@ -1,5 +1,5 @@
 // =========================================
-// 小怪獸售票機 V7 Phase 3D
+// 小怪獸售票機 V7.8.3.3 FIX73
 // 訂單生命週期、入場商品與時間規則
 // =========================================
 (function(){
@@ -116,6 +116,7 @@
 
         var maxMinutes = 0;
         var hasUnlimited = false;
+        var hasTimedItem = false;
 
         items.forEach(function(item){
 
@@ -124,7 +125,11 @@
 
             if(isUnlimitedItem(item)){
                 hasUnlimited = true;
+                return;
             }
+
+            // FIX73：幼幼票可單獨不限時，但不可把同筆 2H／3H 主票蓋成不限時。
+            hasTimedItem = true;
 
             if(
                 (item.timeMode === "fixed" || item.timeMode === "untilTime") &&
@@ -161,9 +166,9 @@
 
             if(!minutes){
 
-                if(/3H/i.test(title)){
+                if(/3\s*(?:H|小時)/i.test(title)){
                     minutes = 180;
-                }else if(/2H/i.test(title)){
+                }else if(/2\s*(?:H|小時)/i.test(title)){
                     minutes = 120;
                 }
             }
@@ -173,7 +178,7 @@
             }
         });
 
-        if(hasUnlimited){
+        if(hasUnlimited && !hasTimedItem){
             return {
                 mode:"unlimited",
                 minutes:0,
@@ -369,6 +374,26 @@
             updates.waitingSince =
             order.createdAt ||
             Date.now();
+        }
+
+        // FIX73：部署後自動修復已入場、曾被幼幼票誤判為不限時的混合訂單。
+        if(
+            timeRule.mode !== "unlimited" &&
+            !Number(order.expectedExitTime || 0) &&
+            (
+                order.playStatus === "playing" ||
+                order.ticketStatus === "playing" ||
+                order.validationStatus === "playing"
+            ) &&
+            Number(order.entryTime || order.checkedInAt || 0) > 0
+        ){
+            updates.expectedExitTime =
+            expectedExitTimestamp(
+                Number(order.entryTime || order.checkedInAt),
+                Number(timeRule.minutes || 120),
+                timeRule.fixedTime || "",
+                timeRule.mode
+            );
         }
 
         if(!order.queueDateKey){
