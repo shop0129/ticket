@@ -1,5 +1,5 @@
 // =========================================
-// 小怪獸售票機 V7.8.3.3 FIX68
+// 小怪獸售票機 V7.8.3.3 FIX74
 // Lobby / Play 電視即時看板
 // 人數上限先讀本機最後一次設定；無快取時等待雲端，避免先閃預設 40。
 // =========================================
@@ -78,6 +78,43 @@
         return pad(d.getHours())+":"+pad(d.getMinutes());
     }
 
+    function timestamp(value){
+        if(!value){return 0;}
+        var number=Number(value);
+        if(isFinite(number) && number > 1000000000){return number;}
+        var parsed=new Date(value);
+        return isNaN(parsed.getTime()) ? 0 : parsed.getTime();
+    }
+
+    function taipeiDayKey(value){
+        var date=new Date(Number(value || Date.now()) + 8 * 60 * 60 * 1000);
+        return date.getUTCFullYear()+"-"+pad(date.getUTCMonth()+1)+"-"+pad(date.getUTCDate());
+    }
+
+    function normalizedDateKey(value){
+        var match=String(value || "").match(/(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})/);
+        return match
+            ? match[1]+"-"+pad(match[2])+"-"+pad(match[3])
+            : "";
+    }
+
+    function venueEventTime(order,status){
+        if(status === "playing"){
+            return timestamp(order && (order.entryTime || order.checkedInAt || order.waitingSince || order.createdAt));
+        }
+        if(status === "waiting"){
+            return timestamp(order && (order.waitingSince || order.createdAt || order.timestamp));
+        }
+        return timestamp(order && (order.updatedAt || order.createdAt));
+    }
+
+    function isCurrentVenueDay(order,status){
+        var eventTime=venueEventTime(order,status);
+        if(eventTime){return taipeiDayKey(eventTime) === taipeiDayKey();}
+        var dateKey=normalizedDateKey(order && order.date);
+        return !dateKey || dateKey === taipeiDayKey();
+    }
+
     function tail(order){
         return String(order.orderNo || "").slice(-4) || "----";
     }
@@ -91,7 +128,8 @@
                 !order.deleted &&
                 order.admissionRequired !== false &&
                 order.playStatus !== "not_required" &&
-                (order.playStatus || "waiting") === status
+                (order.playStatus || "waiting") === status &&
+                isCurrentVenueDay(order,status)
             ){
                 order.__id=id;
                 result.push(order);
@@ -114,7 +152,8 @@
                 order &&
                 !order.deleted &&
                 order.playStatus ===
-                "playing"
+                "playing" &&
+                isCurrentVenueDay(order,"playing")
             ){
                 total +=
                 Number(
@@ -376,6 +415,11 @@
 
         setInterval(render,1000);
     }
+
+    window.MonsterDisplayDayGuard = {
+        taipeiDayKey:taipeiDayKey,
+        isCurrentVenueDay:isCurrentVenueDay
+    };
 
     // 先同步套用上次成功取得的設定；第一次使用則維持載入提示。
     updateCapacity();

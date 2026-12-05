@@ -1,5 +1,5 @@
 // =========================================
-// 小怪獸售票機 V7.8.3.3 FIX60
+// 小怪獸售票機 V7.8.3.3 FIX74
 // Staff 訂單中心＋入離場＋容量候位
 // =========================================
 (function(){
@@ -92,6 +92,38 @@
             ) -
             8 * 60 * 60 * 1000
         );
+    }
+
+    function timestamp(value){
+        if(!value){return 0;}
+        var number=Number(value);
+        if(isFinite(number) && number > 1000000000){return number;}
+        var parsed=new Date(value);
+        return isNaN(parsed.getTime()) ? 0 : parsed.getTime();
+    }
+
+    function normalizedDateKey(value){
+        var match=String(value || "").match(/(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})/);
+        return match
+            ? match[1]+"-"+pad(match[2])+"-"+pad(match[3])
+            : "";
+    }
+
+    function venueEventTime(order,status){
+        if(status === "playing"){
+            return timestamp(order && (order.entryTime || order.checkedInAt || order.waitingSince || order.createdAt));
+        }
+        if(status === "waiting"){
+            return timestamp(order && (order.waitingSince || order.createdAt || order.timestamp));
+        }
+        return timestamp(order && (order.updatedAt || order.createdAt));
+    }
+
+    function isCurrentVenueDay(order,status){
+        var eventTime=venueEventTime(order,status);
+        if(eventTime){return taipeiDayKey(eventTime) === taipeiDayKey();}
+        var dateKey=normalizedDateKey(order && order.date);
+        return !dateKey || dateKey === taipeiDayKey();
     }
 
     function timeText(value){
@@ -613,7 +645,8 @@
         if(
             !order ||
             order.deleted ||
-            getOrderStatus(order) !== "playing"
+            getOrderStatus(order) !== "playing" ||
+            !isCurrentVenueDay(order,"playing")
         ){
             return 0;
         }
@@ -660,13 +693,17 @@
         var waiting =
         listOrders().filter(function(order){
             return (
-                getOrderStatus(order)
-            ) === "waiting";
+                getOrderStatus(order) === "waiting" &&
+                isCurrentVenueDay(order,"waiting")
+            );
         }).length;
 
         var playing =
         listOrders().filter(function(order){
-            return getOrderStatus(order) === "playing";
+            return (
+                getOrderStatus(order) === "playing" &&
+                isCurrentVenueDay(order,"playing")
+            );
         }).length;
 
         var values = {
@@ -1955,6 +1992,7 @@
             };
         },
         getRole:getRole,
+        isCurrentVenueDay:isCurrentVenueDay,
         rerender:function(){
             renderOrderList();
             renderOrderDetail();
