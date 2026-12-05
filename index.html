@@ -13,7 +13,7 @@ content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="小怪獸售票">
-<meta name="monster-app-version" content="V7.8.3.3 FIX74 Current-Day Venue Guard">
+<meta name="monster-app-version" content="V7.8.3.3 FIX75 Waiting Queue Number Repair">
 <!-- V7.8.3.3 · FIX29A CONTROLLER115 COIN RESET MANAGER -->
 <!-- Preserved regression marker: V7.8.3.3 · FIX27B CONSUME POINTS 10 STEP -->
 <!-- Preserved regression marker: V7.8.3.3 · FIX27A MEMBER PIN PORTAL -->
@@ -1809,7 +1809,7 @@ content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 
 <script src="js/utils/legacy-polyfills.js?v=72c"></script>
 <!-- Preserved regression marker: js/core/enterprise-core.js?v=7833fix24 -->
-<script src="js/core/enterprise-core.js?v=fix74"></script>
+<script src="js/core/enterprise-core.js?v=fix75"></script>
 <script src="js/core/enterprise-bridge.js?v=740"></script>
 <script src="js/core/enterprise-guards.js?v=740"></script>
 
@@ -1899,7 +1899,7 @@ content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 
 <!-- FIX25 uses the single live Enterprise status badge. -->
 
-<script src="js/cloud/cloud-order-lifecycle.js?v=fix73"></script>
+<script src="js/cloud/cloud-order-lifecycle.js?v=fix75"></script>
 <script src="js/cloud/v71-migration.js?v=72"></script>
 <script src="js/pwa/pwa-manager.js?v=73f1fix1"></script>
 <script>
@@ -2025,7 +2025,7 @@ content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     function updateVersionBadge() {
         var badge = document.getElementById("monsterEnterpriseStatus");
         if (!badge) return false;
-        badge.textContent = "V7.8.3.3 · FIX74 · ONLINE";
+        badge.textContent = "V7.8.3.3 · FIX75 · ONLINE";
         return true;
     }
     if (!updateVersionBadge()) {

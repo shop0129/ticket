@@ -1,5 +1,5 @@
 // =========================================
-// 小怪獸售票機 V7.8.3.3 FIX73
+// 小怪獸售票機 V7.8.3.3 FIX75
 // 訂單生命週期、入場商品與時間規則
 // =========================================
 (function(){
@@ -8,6 +8,7 @@
 
     var ROOT = "monsterTicket/v1";
     var ordersRef = null;
+    var queueAssignments = {};
 
     function pad(value,width){
 
@@ -264,6 +265,12 @@
 
     function assignQueue(orderId,order){
 
+        if(!orderId || !order || order.queueNumber || queueAssignments[orderId]){
+            return;
+        }
+
+        queueAssignments[orderId] = true;
+
         var dateKey =
         order.queueDateKey ||
         dayKey();
@@ -281,6 +288,7 @@
             function(error,committed,snapshot){
 
                 if(error || !committed){
+                    delete queueAssignments[orderId];
                     return;
                 }
 
@@ -291,6 +299,12 @@
                     "A" + pad(snapshot.val(),3),
                     queueDateKey:dateKey,
                     updatedAt:Date.now()
+                })
+                .then(function(){
+                    delete queueAssignments[orderId];
+                })
+                .catch(function(){
+                    delete queueAssignments[orderId];
                 });
             }
         );
@@ -441,7 +455,11 @@
                     order &&
                     (
                         order.admissionRequired === undefined ||
-                        !order.timeMode
+                        !order.timeMode ||
+                        (
+                            hasAdmission(order) &&
+                            !order.queueNumber
+                        )
                     )
                 ){
                     initializeOrder(

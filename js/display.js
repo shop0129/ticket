@@ -1,5 +1,5 @@
 // =========================================
-// 小怪獸售票機 V7.8.3.3 FIX74
+// 小怪獸售票機 V7.8.3.3 FIX75
 // Lobby / Play 電視即時看板
 // 人數上限先讀本機最後一次設定；無快取時等待雲端，避免先閃預設 40。
 // =========================================
@@ -117,6 +117,17 @@
 
     function tail(order){
         return String(order.orderNo || "").slice(-4) || "----";
+    }
+
+    function waitingNumber(order){
+        return String(
+            order && (
+                order.queueNumber ||
+                order.shortCode ||
+                "編號產生中"
+            ) ||
+            "編號產生中"
+        );
     }
 
     function list(status){
@@ -297,7 +308,7 @@
             return `
 <div class="display-row waiting-row ${ready ? "waiting-ready" : ""}">
   <div class="display-index">${index+1}</div>
-  <div class="display-queue">${esc(order.queueNumber || "排號中")}</div>
+  <div class="display-queue">${esc(waitingNumber(order))}</div>
   <div class="display-time">${Number(order.playerCount||1)} 人</div>
   <div class="display-status ${ready ? "status-normal" : ""}">${ready ? "請準備入場" : "等待中"}</div>
 </div>`;
@@ -418,7 +429,8 @@
 
     window.MonsterDisplayDayGuard = {
         taipeiDayKey:taipeiDayKey,
-        isCurrentVenueDay:isCurrentVenueDay
+        isCurrentVenueDay:isCurrentVenueDay,
+        waitingNumber:waitingNumber
     };
 
     // 先同步套用上次成功取得的設定；第一次使用則維持載入提示。
