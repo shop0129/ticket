@@ -1,5 +1,5 @@
 // =========================================
-// 小怪獸售票機 V7.8.3.3 FIX62
+// 小怪獸售票機 V7.8.3.3 FIX76
 // 售票機訂單輕量同步：啟動只保留最近 30 筆、單筆增量上傳、完整紀錄按需載入
 // Firebase Realtime Database + localStorage 離線備援
 // Android WebView 61 相容版
@@ -22,6 +22,8 @@
     var applyingCloud = false;
     var pendingWrite = false;
     var writeTimer = null;
+    var retryTimer = null;
+    var retryMap = {};
     var lastOrderMap = {};
     var lastCloudUpdateAt = 0;
     var RECENT_ORDER_LIMIT = 30;
@@ -501,6 +503,9 @@
 
         if(!orderRef){
             pendingWrite = true;
+            Object.keys(map || {}).forEach(function(id){
+                retryMap[id] = cloneValue(map[id]);
+            });
             return;
         }
 
@@ -517,10 +522,16 @@
         .update(updates)
         .then(function(){
 
+            if(retryTimer){
+                clearTimeout(retryTimer);
+                retryTimer = null;
+            }
+
             Object.keys(map || {})
             .forEach(function(id){
                 lastOrderMap[id] =
                 cloneValue(map[id]);
+                delete retryMap[id];
             });
 
             lastCloudUpdateAt = Date.now();
@@ -540,6 +551,10 @@
 
             pendingWrite = true;
 
+            Object.keys(map || {}).forEach(function(id){
+                retryMap[id] = cloneValue(map[id]);
+            });
+
             console.error(
                 "[MonsterOrderCloud] upload error:",
                 error
@@ -550,6 +565,22 @@
                 "本機售票紀錄已保存，網路恢復後會補傳",
                 "warning"
             );
+
+            // FIX76：Firebase 短暫中斷不一定會觸發瀏覽器 online 事件。
+            // 只要本機還有待上傳訂單，就持續自動補傳。
+            if(!retryTimer){
+                retryTimer = setTimeout(function(){
+                    retryTimer = null;
+                    if(pendingWrite){
+                        var failedMap = cloneValue(retryMap);
+                        if(Object.keys(failedMap).length){
+                            uploadMap(failedMap, salesHistory.length);
+                        }else{
+                            scheduleUpload(0);
+                        }
+                    }
+                },3000);
+            }
         });
     }
 
@@ -627,6 +658,21 @@
             applyCloudMap(
                 lightweightMerged
             );
+
+            // FIX76：售票機重開後，將「本機有、雲端缺少」的訂單自動補傳。
+            // 列印失敗不得阻斷手機後台與 QR 驗票資料。
+            var repairMap =
+            changedOrderMap(
+                lightweightMerged,
+                cloudMap
+            );
+
+            if(Object.keys(repairMap).length){
+                uploadMap(
+                    repairMap,
+                    salesHistory.length
+                );
+            }
 
             setSyncStatus(
                 "訂單輕量同步",
