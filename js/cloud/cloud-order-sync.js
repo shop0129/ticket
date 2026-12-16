@@ -1,5 +1,5 @@
 // =========================================
-// 小怪獸售票機 V7.8.3.3 FIX76
+// 小怪獸售票機 V7.8.3.3 FIX77
 // 售票機訂單輕量同步：啟動只保留最近 30 筆、單筆增量上傳、完整紀錄按需載入
 // Firebase Realtime Database + localStorage 離線備援
 // Android WebView 61 相容版
@@ -24,6 +24,7 @@
     var writeTimer = null;
     var retryTimer = null;
     var retryMap = {};
+    var directDeliveries = {};
     var lastOrderMap = {};
     var lastCloudUpdateAt = 0;
     var RECENT_ORDER_LIMIT = 30;
@@ -367,6 +368,204 @@
         }catch(error){
             // 舊版 WebView 不支援 CustomEvent 建構式時略過通知。
         }
+    }
+
+    function directDeliveryMatches(snapshot,payload){
+
+        var cloud =
+        snapshot && typeof snapshot.val === "function"
+        ? snapshot.val()
+        : null;
+
+        if(!cloud || cloud.deleted){
+            return false;
+        }
+
+        if(
+            String(cloud.orderNo || "") !==
+            String(payload.orderNo || "")
+        ){
+            return false;
+        }
+
+        if(
+            payload.qrToken &&
+            String(cloud.qrToken || "") !==
+            String(payload.qrToken || "")
+        ){
+            return false;
+        }
+
+        return true;
+    }
+
+    function withTimeout(promise,timeoutMs,message){
+        return new Promise(function(resolve,reject){
+            var settled = false;
+            var timer = setTimeout(function(){
+                if(settled){return;}
+                settled = true;
+                reject(new Error(message || "cloud operation timeout"));
+            },Math.max(1000,Number(timeoutMs || 8000)));
+
+            Promise.resolve(promise).then(function(value){
+                if(settled){return;}
+                settled = true;
+                clearTimeout(timer);
+                resolve(value);
+            },function(error){
+                if(settled){return;}
+                settled = true;
+                clearTimeout(timer);
+                reject(error);
+            });
+        });
+    }
+
+    function scheduleDirectDelivery(id,delay){
+
+        var state = directDeliveries[id];
+
+        if(!state || state.timer || state.inFlight){
+            return;
+        }
+
+        state.timer = setTimeout(function(){
+            state.timer = null;
+            deliverOrderDirect(id);
+        },Math.max(0,Number(delay || 0)));
+    }
+
+    function deliverOrderDirect(id){
+
+        var state = directDeliveries[id];
+
+        if(!state || state.inFlight){
+            return;
+        }
+
+        if(!orderRef || typeof orderRef.child !== "function"){
+            pendingWrite = true;
+            scheduleDirectDelivery(id,1000);
+            return;
+        }
+
+        var sent = cloneValue(state.payload);
+        var sentSignature = comparableOrder(sent);
+        // 每次補傳都重新取得目前 Firebase Ref，避免售票機
+        // 長時間開機後持續使用已失效的寫入參照。
+        var activeOrderRef =
+        window.MonsterCloud &&
+        window.MonsterCloud.database
+        ? window.MonsterCloud.database.ref(ORDER_PATH)
+        : orderRef;
+        var child = activeOrderRef.child(safeKey(id));
+
+        state.inFlight = true;
+
+        withTimeout(
+            child.update(sent),
+            8000,
+            "order cloud write timeout"
+        )
+        .then(function(){
+            return withTimeout(
+                typeof child.once === "function"
+                    ? child.once("value")
+                    : {val:function(){return sent;}},
+                8000,
+                "order cloud acknowledgement timeout"
+            );
+        })
+        .then(function(snapshot){
+
+            if(!directDeliveryMatches(snapshot,sent)){
+                throw new Error("order cloud acknowledgement missing");
+            }
+
+            state.inFlight = false;
+            lastCloudUpdateAt = Date.now();
+
+            // 上傳期間又收到列印狀態或其他新欄位，再補送最新版。
+            if(
+                directDeliveries[id] &&
+                comparableOrder(directDeliveries[id].payload) !==
+                sentSignature
+            ){
+                scheduleDirectDelivery(id,0);
+                return;
+            }
+
+            delete directDeliveries[id];
+            pendingWrite =
+            Object.keys(directDeliveries).length > 0 ||
+            Object.keys(retryMap).length > 0;
+
+            setSyncStatus(
+                "訂單已確認上傳",
+                String(sent.orderNo || id) +
+                " 已可供手機後台與 QR 驗票使用",
+                "online"
+            );
+        })
+        .catch(function(error){
+
+            state.inFlight = false;
+            state.attempts = Number(state.attempts || 0) + 1;
+            pendingWrite = true;
+
+            console.error(
+                "[MonsterOrderCloud] direct delivery error:",
+                error
+            );
+
+            setSyncStatus(
+                "新訂單等待雲端確認",
+                String(sent.orderNo || id) +
+                " 已保存在售票機，系統正在自動補傳",
+                "warning"
+            );
+
+            scheduleDirectDelivery(
+                id,
+                Math.min(10000,2000 * state.attempts)
+            );
+        });
+    }
+
+    function queueDirectOrder(order,index){
+
+        if(!order || order.deleted || !order.orderNo){
+            return;
+        }
+
+        var payload = ensureOrderIdentity(
+            cloneValue(order),
+            index || 0
+        );
+        var id = payload.cloudId;
+        var previous = directDeliveries[id];
+
+        if(previous){
+            // 保留原本的 in-flight 物件，讓當前 Promise 完成後
+            // 能發現 payload 已更新，並接著補送列印狀態等新欄位。
+            previous.payload = payload;
+        }else{
+            directDeliveries[id] = {
+                payload:payload,
+                inFlight:false,
+                timer:null,
+                attempts:0
+            };
+        }
+
+        scheduleDirectDelivery(id,0);
+    }
+
+    function flushDirectDeliveries(){
+        Object.keys(directDeliveries).forEach(function(id){
+            scheduleDirectDelivery(id,0);
+        });
     }
 
     function refreshOrderScreens(){
@@ -765,6 +964,8 @@
         window.MonsterCloud.database
         .ref(ORDER_PATH);
 
+        flushDirectDeliveries();
+
         resetRef =
         window.MonsterCloud.database
         .ref(RESET_PATH);
@@ -954,10 +1155,21 @@
     }
 
     window.MonsterOrderCloud.onLocalSave =
-    function(){
+    function(list){
 
         if(applyingCloud){
             return;
+        }
+
+        // FIX77：新售出訂單先單筆上傳並讀回確認，
+        // 不再只依賴可能被雲端快照競態影響的整批排程。
+        var current =
+        Array.isArray(list)
+        ? list
+        : salesHistory;
+
+        if(current && current.length){
+            queueDirectOrder(current[0],0);
         }
 
         // 新訂單優先傳送，讓其他裝置的 Staff／店長後台立即收到。
@@ -1014,7 +1226,9 @@
             localCount:
             Array.isArray(salesHistory)
             ? salesHistory.length
-            : 0
+            : 0,
+            directPendingCount:
+            Object.keys(directDeliveries).length
         };
     };
 
@@ -1076,6 +1290,8 @@
     window.addEventListener(
         "online",
         function(){
+
+            flushDirectDeliveries();
 
             if(pendingWrite){
                 scheduleUpload(0);
