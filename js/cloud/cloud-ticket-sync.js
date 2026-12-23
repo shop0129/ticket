@@ -1,5 +1,5 @@
 // =========================================
-// 小怪獸售票機 V7 Phase 2A-3
+// 小怪獸售票機 V7.8.3.3 FIX78
 // 票券與票卡圖片雲端同步
 // Android WebView 61 相容版
 // =========================================
@@ -16,6 +16,9 @@
 
     var FORCE_RESET_KEY =
         "monsterTicketForceLocalReset";
+
+    var GOOD_TICKET_BACKUP_KEY =
+        "monsterTicketKnownGoodTicketsV1";
 
     var ticketRef = null;
     var imageRef = null;
@@ -43,6 +46,68 @@
         return JSON.parse(
             JSON.stringify(value)
         );
+    }
+
+    function ticketCount(value){
+        return Object.keys(value || {}).filter(function(id){
+            return value[id] && value[id].deleted !== true;
+        }).length;
+    }
+
+    function readGoodTicketBackup(){
+        try{
+            var value = JSON.parse(
+                localStorage.getItem(GOOD_TICKET_BACKUP_KEY) || "{}"
+            );
+            return value && typeof value === "object" ? value : {};
+        }catch(error){
+            return {};
+        }
+    }
+
+    function saveGoodTicketBackup(value){
+        if(!value || ticketCount(value) < 1){
+            return;
+        }
+        try{
+            localStorage.setItem(
+                GOOD_TICKET_BACKUP_KEY,
+                JSON.stringify(value)
+            );
+        }catch(error){}
+    }
+
+    function recoverTicketCatalog(){
+
+        if(ticketCount(ticketData) > 0){
+            saveGoodTicketBackup(ticketData);
+            return false;
+        }
+
+        var backup = readGoodTicketBackup();
+
+        if(ticketCount(backup) < 1){
+            return false;
+        }
+
+        ticketData = window.MonsterTicketDataSync
+            ? MonsterTicketDataSync.normalizeMap(backup)
+            : cloneValue(backup);
+
+        localStorage.setItem(
+            "ticketData",
+            JSON.stringify(ticketData)
+        );
+
+        if(typeof renderTicketCatalog === "function"){
+            renderTicketCatalog();
+        }
+
+        if(ticketRef){
+            scheduleTicketUpload();
+        }
+
+        return true;
     }
 
     function comparable(value){
@@ -324,6 +389,12 @@
         ticketData =
         cloudMapToTicketObject(map);
 
+        // FIX78：只有非空票券目錄才能更新「最後正常備份」。
+        // 空的 Firebase 快照不可覆蓋掉可回復的本機資料。
+        if(ticketCount(ticketData) > 0){
+            saveGoodTicketBackup(ticketData);
+        }
+
         localStorage.setItem(
             "ticketData",
             JSON.stringify(ticketData)
@@ -509,6 +580,39 @@
             ticketData
         );
 
+        // FIX78：系統沒有「刪除最後一張票券」的功能，
+        // 因此運作中收到空雲端快照一律視為同步異常，不可清空前台。
+        if(
+            ticketInitialized &&
+            ticketCount(cloudMapToTicketObject(cloudMap)) === 0
+        ){
+            var recoveryObject =
+            ticketCount(ticketData) > 0
+            ? cloneValue(ticketData)
+            : readGoodTicketBackup();
+
+            if(ticketCount(recoveryObject) > 0){
+                var recoveryMap = stampChangedMap(
+                    ticketObjectToCloudMap(recoveryObject),
+                    {}
+                );
+                applyTicketMap(recoveryMap);
+                uploadTicketMap(recoveryMap);
+
+                if(
+                    window.MonsterCloud &&
+                    typeof window.MonsterCloud.setStatus === "function"
+                ){
+                    window.MonsterCloud.setStatus(
+                        "warning",
+                        "已阻止票券被清空",
+                        "系統已用最後正常票券備份自動復原"
+                    );
+                }
+                return;
+            }
+        }
+
         if(!ticketInitialized){
 
             ticketInitialized = true;
@@ -653,6 +757,8 @@
             return;
         }
 
+        recoverTicketCatalog();
+
         ticketRef =
         window.MonsterCloud.database
         .ref(TICKET_PATH);
@@ -727,6 +833,15 @@
         scheduleImageUpload();
     };
 
+    window.MonsterTicketCloud.recoverCatalog =
+    function(){
+        var recovered = recoverTicketCatalog();
+        if(typeof renderTicketCatalog === "function"){
+            renderTicketCatalog();
+        }
+        return recovered;
+    };
+
     window.MonsterTicketCloud.getInfo =
     function(){
 
@@ -753,6 +868,12 @@
             pendingImageWrite
         };
     };
+
+    if(ticketCount(ticketData) > 0){
+        saveGoodTicketBackup(ticketData);
+    }else{
+        recoverTicketCatalog();
+    }
 
     lastTicketMap =
     ticketObjectToCloudMap(

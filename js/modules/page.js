@@ -239,6 +239,17 @@ function openTicketsNow(source) {
         notifyNativeStartBlocked("checkout");
         return "BLOCKED";
     }
+
+    // FIX78：每次進入購票頁都確認票券目錄不是空的，
+    // 並重新顯示曾被空快照隱藏的分類與票卡。
+    if(
+        window.MonsterTicketCloud &&
+        typeof window.MonsterTicketCloud.recoverCatalog === "function"
+    ){
+        window.MonsterTicketCloud.recoverCatalog();
+    }else if(typeof renderTicketCatalog === "function"){
+        renderTicketCatalog();
+    }
     cancelPendingHomeRoute("start");
     requestId = ++activeTicketPageRequest;
     trustedTicketPageRequest = requestId;
