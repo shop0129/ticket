@@ -1,4 +1,4 @@
-// 小怪獸售票機 V7.8.3.3 FIX72｜0 元活動票直接出票
+// 小怪獸售票機 V7.8.3.3 FIX79｜0 元活動票完成流程保護
 // LINE Pay Offline API 掃碼＋本機硬體現金授權共用交易核心
 // Android WebView 61 相容（ES5）
 var countdownNumber = document.getElementById("countdownNumber");
