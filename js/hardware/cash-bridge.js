@@ -1,4 +1,4 @@
-// 小怪獸售票機 V7.8.3.3 FIX49
+// 小怪獸售票機 V7.8.3.3 FIX81
 // FIX49 keeps only payment-risk transactions blocking ticket entry.
 // A zero-cash stale transaction is reconciled in the background and never
 // prevents customers from browsing tickets; cash start still verifies it.
@@ -28,6 +28,7 @@
     var bootRecoveryPromise = null;
     var bootRecoveryRetryTimer = null;
     var bootRecoveryRetryAttempt = 0;
+    var issueConfirmation = null;
     // Preserved regression marker: OVERLAY_FIX_VERSION = "fix16"
     var OVERLAY_FIX_VERSION = "fix49";
     var BOOT_CANCEL_POLL_MS = 500;
@@ -217,7 +218,7 @@
             ].join("");
             document.getElementById("hardwareCashRetry").addEventListener("click", function () {
                 this.style.display = "none";
-                if (active) pollPayment(active.order.orderNo);
+                if (active) recoverWhenBridgeReady();
             });
             document.getElementById("hardwareCashCancel").addEventListener("click", function () {
                 requestCancelAndReturn();
@@ -228,7 +229,7 @@
                     MonsterCashOperations.open();
                 } else if (typeof showPage === "function") {
                     showPage("adminLoginPage");
-                    alert("請由店長登入後開啟『現金對帳』");
+                    alert("請由店長登入後核對售票紀錄、紙本收據及控制器的交易狀態。");
                 }
             });
         }
@@ -585,6 +586,10 @@
             if (bootRecoveryRetryTimer) clearTimeout(bootRecoveryRetryTimer);
             bootRecoveryRetryTimer = null;
             bootRecoveryRetryAttempt = 0;
+            if (hasAcceptedCashEvidence(checking) && isZeroCashCancelableStatus(payload)) {
+                showRecoveryBlocked(new Error("本機有收款紀錄，但控制器回報尚未收款，請店長核對"));
+                return "blocked";
+            }
             updateActiveFromController(payload);
             if (isTerminalControllerStatus(payload.status)) {
                 clearStoredTransaction();
@@ -611,7 +616,7 @@
                 clearStoredTransaction();
                 return "cleared";
             }
-            if (!hasAcceptedCashEvidence(active) && isTransientRecoveryError(error)) {
+            if (isTransientRecoveryError(error)) {
                 scheduleBootRecoveryRetry(error);
                 return "retry";
             }
@@ -890,7 +895,24 @@
     function handleAuthorization(payload) {
         stopPolling();
         var authorizationId = String(payload.authorizationId || "");
-        if (!authorizationId || !active) return;
+        if (!authorizationId || !active || issueConfirmation === active) return;
+        var savedOrder = salesHistory.find(function (order) {
+            return order && order.orderNo === active.order.orderNo;
+        });
+        var previouslyStarted = active.state === "CLAIMED" ||
+            active.state === "ISSUE_STARTED" ||
+            active.state === "ACK_PENDING" ||
+            active.state === "RECOVERY_REQUIRED";
+        if (savedOrder && savedOrder.printAuthorizationId !== authorizationId) {
+            showRecoveryBlocked(new Error("訂單的出票授權與控制器不一致，請店長核對"));
+            return;
+        }
+        if (active.authorization && active.authorization.authorizationId !== authorizationId) {
+            showRecoveryBlocked(new Error("控制器回傳不同的出票授權，請店長核對"));
+            return;
+        }
+        if (previouslyStarted && !bootSessionRecovery && active.state === "ISSUE_STARTED" &&
+            savedOrder && savedOrder.receiptPrintStatus === "printing") return;
         active.state = "CLAIMED";
         active.authorization = {
             authorizationId: authorizationId,
@@ -904,6 +926,16 @@
         };
         active.updatedAt = Date.now();
         saveActive();
+        if (savedOrder && savedOrder.receiptPrintStatus === "printed") {
+            acknowledgeIssued();
+            return;
+        }
+        if (savedOrder || previouslyStarted) {
+            active.state = "RECOVERY_REQUIRED";
+            saveActive();
+            showRecoveryBlocked(new Error("上一筆已付款，但尚未確認出票。請店長先核對紙本收據和售票紀錄"));
+            return;
+        }
         try {
             var order = window.MonsterPayment.finalizeAuthorizedCash(active, active.authorization);
             active.state = "ISSUE_STARTED";
@@ -920,23 +952,28 @@
                 paid: payload.paidNtd,
                 remaining: 0,
                 orderNo: active.order.orderNo,
-                message: "現金已收，但售票紀錄保存失敗。請勿再次付款或重複出票。"
+                message: "現金已收，但售票紀錄保存失敗。請勿再次付款或重複出票。",
+                manage: true
             });
         }
     }
 
-    function acknowledgeIssued(order) {
+    function acknowledgeIssued() {
         if (!active || !active.authorization) return Promise.resolve(false);
-        var orderNo = active.order.orderNo;
-        var authorizationId = active.authorization.authorizationId;
+        var transaction = active;
+        if (issueConfirmation === transaction) return Promise.resolve(false);
+        var orderNo = transaction.order.orderNo;
+        var authorizationId = transaction.authorization.authorizationId;
         active.state = "ACK_PENDING";
         saveActive();
+        issueConfirmation = transaction;
         return api("/payments/" + encodeURIComponent(orderNo) + "/issued", {
             method: "POST",
             body: { authorizationId: authorizationId }
         }).then(function () {
+            if (active !== transaction) return false;
             var matching = salesHistory.find(function (item) {
-                return item && item.printAuthorizationId === authorizationId;
+                return item && item.orderNo === orderNo && item.printAuthorizationId === authorizationId;
             });
             if (matching) {
                 matching.hardwareCashStatus = "ticket_issued";
@@ -948,27 +985,28 @@
             if (window.MonsterCashOperations) MonsterCashOperations.refresh();
             return true;
         }).catch(function () {
-            active.state = "ACK_PENDING";
-            saveActive();
-            setTimeout(function () { acknowledgeIssued(order); }, 2000);
+            if (active === transaction) {
+                setTimeout(function () {
+                    if (active === transaction && active.state === "ACK_PENDING") recoverWhenBridgeReady();
+                }, 2000);
+            }
             return false;
+        }).then(function (confirmed) {
+            if (issueConfirmation === transaction) issueConfirmation = null;
+            return confirmed;
         });
     }
 
     function finishLocalTransaction() {
         stopPolling();
+        var completed = active;
         if (active) {
             active.state = "COMPLETED";
             active.completedAt = Date.now();
             saveActive();
         }
         setTimeout(function () {
-            active = null;
-            bootSessionRecovery = false;
-            bootHomeReleasePending = false;
-            saveActive();
-            hideOverlay();
-            setLocked(false);
+            if (active === completed) clearStoredTransaction();
         }, 500);
     }
 
@@ -1124,8 +1162,6 @@
         // 開機先留在首頁；零投入舊付款會先請 Controller 113 安全取消。
         // Controller 端會再次檢查實際投入金額，若已有現金就拒絕取消並恢復原交易。
         verifyStoredTransaction().then(function (result) {
-            var authorizationId;
-            var savedOrder;
             if (result === "retry") {
                 scheduleBootRecoveryRetry();
                 return;
@@ -1137,28 +1173,16 @@
                 scheduleBootRecoveryRetry({ code: "HOME_RELEASE_PENDING" });
                 return;
             }
+            if (active.lastControllerStatus === "RECONCILIATION_REQUIRED") {
+                pollPayment(active.order.orderNo);
+                return;
+            }
             if (active.state === "ISSUE_STARTED" || active.state === "ACK_PENDING") {
-                authorizationId = active.authorization && active.authorization.authorizationId;
-                savedOrder = salesHistory.find(function (order) {
-                    return order && order.printAuthorizationId === authorizationId;
-                });
-                if (savedOrder && savedOrder.receiptPrintStatus === "printed") {
-                    acknowledgeIssued();
-                    return;
-                }
                 active.state = "RECOVERY_REQUIRED";
                 saveActive();
             }
             if (active.state === "CLAIMED" || active.state === "RECOVERY_REQUIRED") {
-                setLocked(true);
-                setOverlay({
-                    title: "需要員工確認",
-                    amount: active.order.amount,
-                    paid: active.order.amount,
-                    remaining: 0,
-                    orderNo: active.order.orderNo,
-                    message: "偵測到付款完成後曾中斷。為避免重複出票，請由員工核對售票紀錄與控制器。"
-                });
+                showRecoveryBlocked(new Error("上一筆已付款，但尚未確認出票。請店長先核對紙本收據和售票紀錄"));
                 return;
             }
             resumeActivePayment();
@@ -1339,7 +1363,7 @@
         onTicketAnimationFinished: function (order) {
             if (!active || !active.authorization || !order) return;
             if (order.printAuthorizationId !== active.authorization.authorizationId) return;
-            acknowledgeIssued(order);
+            acknowledgeIssued();
         },
         clearPairing: function () {
             localStorage.removeItem(PAIRING_KEY);
