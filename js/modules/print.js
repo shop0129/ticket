@@ -299,7 +299,7 @@ function showReceiptPrintRecovery(error) {
     setReceiptProgressText("需要處理");
     printStatus.innerHTML = "⚠️ 收據未確認列印";
     printStatus.classList.add("print-warning");
-    successTip.innerHTML = "現金與訂單資料已保留，為避免重複出紙，系統不會自行重印。";
+    successTip.innerHTML = "付款與訂單資料已保留，為避免重複出紙，系統不會自行重印。";
     successTitle.style.display = "block";
     successItemsArea.style.display = "block";
     var recovery = document.getElementById("receiptPrintRecovery");
@@ -480,8 +480,8 @@ function startPrintAnimation() {
     startSmoothReceiptProgress(Date.now(), token);
 
     if (!hasPhysicalPrinter) {
-        if (targetOrder && targetOrder.printAuthorizationId) {
-            showReceiptPrintRecovery(new Error("實體收據機尚未連線；現金訂單不會直接標記完成"));
+        if (targetOrder && (targetOrder.printAuthorizationId || targetOrder.linePayTransactionId)) {
+            showReceiptPrintRecovery(new Error("實體收據機尚未連線，請通知員工核對原訂單"));
             return Promise.resolve(false);
         }
         return new Promise(function (resolve) {
@@ -495,8 +495,8 @@ function startPrintAnimation() {
         });
     }
 
-    // 讓結帳先寫完交易狀態。送印只等下一個工作，不等待 WebView 繪製影格。
-    return new Promise(function (resolve) { setTimeout(resolve, 0); })
+    // 讓結帳先寫完交易狀態，送印不依賴 WebView 計時器或繪製影格。
+    return Promise.resolve()
         .then(function () {
             if (token !== activeReceiptPrintToken) return false;
             printStatus.textContent = "正在等待收據機確認…";

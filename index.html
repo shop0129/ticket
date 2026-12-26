@@ -13,7 +13,7 @@ content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="小怪獸售票">
-<meta name="monster-app-version" content="V7.8.3.3 FIX81 Checkout Recovery">
+<meta name="monster-app-version" content="V7.8.3.3 FIX83 LINE Pay Receipt Handoff">
 <!-- V7.8.3.3 · FIX29A CONTROLLER115 COIN RESET MANAGER -->
 <!-- Preserved regression marker: V7.8.3.3 · FIX27B CONSUME POINTS 10 STEP -->
 <!-- Preserved regression marker: V7.8.3.3 · FIX27A MEMBER PIN PORTAL -->
@@ -372,7 +372,7 @@ content="width=device-width, initial-scale=1.0, viewport-fit=cover">
             登入
         </button>
 
-        <button class="back-btn" onclick="returnToKioskHome('admin-login-back')">
+        <button class="back-btn" onclick="if (!window.MonsterCashBridge || !MonsterCashBridge.closeManagerRecovery()) returnToKioskHome('admin-login-back')">
             返回
         </button>
 
@@ -380,6 +380,21 @@ content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 
 </section>
 
+
+<section id="cashRecoveryPage" class="page">
+    <div class="admin-login">
+        <h1>店長核對上一筆現金交易</h1>
+        <p id="cashRecoveryOrder"></p>
+        <p id="cashRecoveryStatus" role="status" aria-live="polite"></p>
+        <label><input type="checkbox" id="cashRecoveryPaperChecked" style="width:auto">
+            已核對紙本收據單號及金額，並確認票券已交付
+        </label>
+        <button type="button" class="big-btn" id="cashRecoveryConfirm" onclick="MonsterCashBridge.confirmManagerRecovery()">
+            確認已出票
+        </button>
+        <button type="button" class="back-btn" onclick="MonsterCashBridge.closeManagerRecovery()">返回售票</button>
+    </div>
+</section>
 
 <!-- 管理首頁 Dashboard V6.2 -->
 <section id="adminHomePage" class="page">
@@ -1809,7 +1824,7 @@ content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 
 <script src="js/utils/legacy-polyfills.js?v=72c"></script>
 <!-- Preserved regression marker: js/core/enterprise-core.js?v=7833fix24 -->
-<script src="js/core/enterprise-core.js?v=fix81"></script>
+<script src="js/core/enterprise-core.js?v=fix83"></script>
 <script src="js/core/enterprise-bridge.js?v=740"></script>
 <script src="js/core/enterprise-guards.js?v=740"></script>
 
@@ -1836,7 +1851,7 @@ content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <script src="js/cloud/cloud-order-sync.js?v=fix77"></script>
 <!-- Preserved FIX37 marker: js/cloud/cloud-dashboard-sync.js?v=fix37 -->
 <script src="js/cloud/cloud-dashboard-sync.js?v=7833fix62"></script>    
-<script src="js/modules/print.js?v=fix80"></script>
+<script src="js/modules/print.js?v=fix83"></script>
 <script src="js/modules/stats.js?v=7833fix62"></script>
 <script src="js/modules/imageManager.js?v=72c"></script>
 <script src="js/core/sale-rule-engine.js?v=781"></script>
@@ -1864,9 +1879,9 @@ content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <script src="js/cloud/prepaid-print-queue.js?v=7833fix48"></script>
 <!-- Preserved FIX26F cache marker: js/modules/payment.js?v=7833fix26f -->
 <!-- Preserved FIX26F cache marker: js/cloud/linepay-scanner.js?v=7833fix26f -->
-<script src="js/modules/payment.js?v=fix79"></script>
-<script src="js/cloud/linepay-scanner.js?v=7833fix39"></script>
-<script src="js/hardware/cash-bridge.js?v=fix81"></script>
+<script src="js/modules/payment.js?v=fix83"></script>
+<script src="js/cloud/linepay-scanner.js?v=fix83"></script>
+<script src="js/hardware/cash-bridge.js?v=fix82"></script>
 <script src="js/hardware/coin-manager.js?v=7833fix29a"></script>
 <script src="js/modules/detail.js?v=7833fix12"></script>
 <!-- Preserved FIX16 contract:
@@ -1894,7 +1909,7 @@ content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <script src="js/cloud/firebase-attendance-service.js?v=fix58"></script>
 <script src="js/cloud/firebase-employee-service.js?v=fix31"></script>
 <script src="js/modules/employeeManager.js?v=fix31"></script>
-<script src="js/script.js?v=fix31"></script>
+<script src="js/script.js?v=fix82"></script>
 <script src="js/modules/kioskAttendance.js?v=fix58"></script>
 
 <!-- FIX25 uses the single live Enterprise status badge. -->
@@ -2025,7 +2040,7 @@ content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     function updateVersionBadge() {
         var badge = document.getElementById("monsterEnterpriseStatus");
         if (!badge) return false;
-        badge.textContent = "V7.8.3.3 · FIX81 · ONLINE";
+        badge.textContent = "V7.8.3.3 · FIX83 · ONLINE";
         return true;
     }
     if (!updateVersionBadge()) {

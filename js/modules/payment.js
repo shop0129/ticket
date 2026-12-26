@@ -316,20 +316,35 @@ function applyPaymentSideEffects(context, order) {
     saveSalesHistory();
 }
 
-function showCompletedPayment(order) {
+function showCompletedPayment(order, recovered) {
     currentPrintOrder = order;
     window.currentPrintOrder = order;
     isReprint = false;
     showPage("successPage");
     countdownNumber.innerHTML = "";
     updateSuccessItems();
-    startPrintAnimation();
+    if (recovered) {
+        resetPrintDisplay();
+        if (order.receiptPrintStatus === "printed") finishPrintAnimation(order, true);
+        else showReceiptPrintRecovery(new Error("LINE Pay 原訂單已保留。請先確認是否已出紙，再由員工從原單補印。"));
+        return;
+    }
     successTip.innerHTML = "👾 小怪獸正在準備您的票券...";
+    startPrintAnimation();
 }
 
 function finalizePaymentContext(paymentType, context, hardware) {
     var saved = savePaymentSalesRecord(paymentType, context, hardware);
     if (!saved.created) {
+        if (paymentType === "LINE Pay") {
+            if (saved.order.orderNo !== context.orderNo ||
+                saved.order.linePayTransactionId !== String(hardware.transactionId) ||
+                Number(saved.order.amount) !== Number(context.amount) ||
+                saved.order.status === "cancel") {
+                throw new Error("LINE Pay 原訂單資料不一致，請由員工核對");
+            }
+            showCompletedPayment(saved.order, true);
+        }
         return { order: saved.order, created: false };
     }
     applyPaymentSideEffects(context, saved.order);

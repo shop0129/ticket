@@ -141,10 +141,12 @@
         action.style.display = options.action ? "inline-block" : "none";
         action.textContent = options.action || "關閉";
         updateScanProgress();
-        setTimeout(function () {
-            var card = document.getElementById("linePayScanCard");
-            if (card) card.focus();
-        }, 0);
+        if (options.state === "waiting") {
+            setTimeout(function () {
+                var card = document.getElementById("linePayScanCard");
+                if (card && active && active.state === "WAITING_SCAN" && scannerOverlayVisible()) card.focus();
+            }, 0);
+        }
     }
 
     function hideOverlay() {
@@ -384,8 +386,12 @@
             message: "付款結果確認前請勿再次掃碼，也不要關閉點餐機。",
             cancel: false
         });
-        callable("payWithLinePayMyCode", requestPayload(oneTimeKey)).then(handlePaymentResult)
-            .catch(handleCallableError);
+        var transaction = active;
+        callable("payWithLinePayMyCode", requestPayload(oneTimeKey)).then(function (result) {
+            if (active === transaction && transaction.state === "SUBMITTING") handlePaymentResult(result);
+        }).catch(function (error) {
+            if (active === transaction && transaction.state === "SUBMITTING") handleCallableError(error);
+        });
         oneTimeKey = "";
     }
 
@@ -435,10 +441,13 @@
         if (!active || active.state !== "CHECKING") return;
         if (pollTimer) clearTimeout(pollTimer);
         pollTimer = null;
+        var transaction = active;
         callable("checkLinePayOfflinePayment", {
-            orderNo: active.order.orderNo
-        }).then(handlePaymentResult).catch(function (error) {
-            if (!active || active.state !== "CHECKING") return;
+            orderNo: transaction.order.orderNo
+        }).then(function (result) {
+            if (active === transaction && transaction.state === "CHECKING") handlePaymentResult(result);
+        }).catch(function (error) {
+            if (active !== transaction || transaction.state !== "CHECKING") return;
             var code = String(error && error.code || "");
             if (code.indexOf("not-found") >= 0) {
                 active.state = "WAITING_SCAN";
@@ -526,6 +535,8 @@
 
     function finalizeAuthorized() {
         if (!active || !active.authorization) return;
+        var transaction = active;
+        stopTimers();
         setOverlay({
             state: "processing",
             title: "付款成功",
@@ -541,12 +552,11 @@
             active.savedOrderNo = order.orderNo;
             active.updatedAt = Date.now();
             saveActive();
-            setTimeout(function () {
-                active = null;
-                saveActive();
-                hideOverlay();
-            }, 500);
+            hideOverlay();
+            active = null;
+            saveActive();
         } catch (error) {
+            active = transaction;
             active.state = "RECOVERY_REQUIRED";
             active.error = error.message || String(error);
             active.updatedAt = Date.now();
@@ -799,7 +809,7 @@
             });
             return;
         }
-        if (active.state === "AUTHORIZED") {
+        if (active.state === "AUTHORIZED" || active.state === "ORDER_SAVED" && active.authorization) {
             finalizeAuthorized();
             return;
         }
