@@ -13,7 +13,7 @@ content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="小怪獸售票">
-<meta name="monster-app-version" content="V7.8.3.3 FIX83 LINE Pay Receipt Handoff">
+<meta name="monster-app-version" content="V7.8.3.3 FIX86 Ticket Start">
 <!-- V7.8.3.3 · FIX29A CONTROLLER115 COIN RESET MANAGER -->
 <!-- Preserved regression marker: V7.8.3.3 · FIX27B CONSUME POINTS 10 STEP -->
 <!-- Preserved regression marker: V7.8.3.3 · FIX27A MEMBER PIN PORTAL -->
@@ -92,6 +92,9 @@ content="width=device-width, initial-scale=1.0, viewport-fit=cover">
         class="start-btn"
         alt="開始購票">
 
+    <p id="homeStartStatus" role="status" hidden
+       style="position:absolute;bottom:36px;left:10%;right:10%;z-index:11;margin:0;padding:8px;background:#fff;color:#161616;text-align:center;border-radius:8px"></p>
+
     <!-- 管理按鈕（測試用） -->
     <button
         class="admin-test-btn"
@@ -128,6 +131,7 @@ content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <!-- 內容 -->
 
     <main class="ticket-content">
+        <p id="ticketCatalogEntryStatus" role="status" hidden>票種更新遇到問題，可返回首頁再試一次。</p>
 
         <section class="ticket-category-section">
 
@@ -328,10 +332,14 @@ content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 
         </div>
 
+        <div id="receiptPrintAssist" hidden style="margin-top:16px">
+            <p id="receiptPrintOrder"></p>
+            <button type="button" class="back-btn" onclick="openReceiptPrintRecovery()">收據有問題，請員工協助</button>
+        </div>
+
         <div id="receiptPrintRecovery" class="receipt-print-recovery" role="alert">
             <strong>請通知員工處理收據</strong>
-            <span id="receiptPrintRecoveryMessage">請檢查紙張與印表機，再從訂單明細執行補印。</span>
-            <button type="button" onclick="openReceiptPrintRecovery()">員工登入／開啟售票紀錄</button>
+            <span id="receiptPrintRecoveryMessage">請先核對出紙口與原訂單，再決定是否補印。</span>
         </div>
 
         <div class="countdown" id="receiptReturnCountdown" hidden>
@@ -1824,7 +1832,7 @@ content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 
 <script src="js/utils/legacy-polyfills.js?v=72c"></script>
 <!-- Preserved regression marker: js/core/enterprise-core.js?v=7833fix24 -->
-<script src="js/core/enterprise-core.js?v=fix83"></script>
+<script src="js/core/enterprise-core.js?v=fix86"></script>
 <script src="js/core/enterprise-bridge.js?v=740"></script>
 <script src="js/core/enterprise-guards.js?v=740"></script>
 
@@ -1846,18 +1854,18 @@ content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <script src="js/utils/helper.js?v=72c"></script>
 <script src="js/utils/sound.js?v=72c"></script>
     
-<script src="js/modules/page.js?v=fix79"></script>
+<script src="js/modules/page.js?v=fix86"></script>
 <script src="js/modules/history.js?v=7833fix62"></script>
 <script src="js/cloud/cloud-order-sync.js?v=fix77"></script>
 <!-- Preserved FIX37 marker: js/cloud/cloud-dashboard-sync.js?v=fix37 -->
 <script src="js/cloud/cloud-dashboard-sync.js?v=7833fix62"></script>    
-<script src="js/modules/print.js?v=fix83"></script>
+<script src="js/modules/print.js?v=fix85"></script>
 <script src="js/modules/stats.js?v=7833fix62"></script>
 <script src="js/modules/imageManager.js?v=72c"></script>
 <script src="js/core/sale-rule-engine.js?v=781"></script>
 <script src="js/modules/ticketCatalog.js?v=7833fix24"></script>
 <script src="js/modules/ticketManager.js?v=7833fix61"></script>
-<script src="js/cloud/cloud-ticket-sync.js?v=fix79"></script>
+<script src="js/cloud/cloud-ticket-sync.js?v=fix86"></script>
 <script src="js/cloud/home-theme-manager.js?v=fix69"></script>
 <script src="js/modules/businessMode.js?v=7833fix26g"></script>    
 <script src="js/modules/systemSetting.js?v=fix72"></script>
@@ -1874,7 +1882,8 @@ content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <!-- Preserved FIX47 markers: receipt-printer.js?v=7833fix47 / prepaid-print-queue.js?v=7833fix47b -->
 <!-- Preserved FIX47E markers: receipt-printer.js?v=7833fix47e / prepaid-print-queue.js?v=7833fix47e -->
 <!-- Preserved FIX47F markers: receipt-printer.js?v=7833fix47f / prepaid-print-queue.js?v=7833fix47f -->
-<script src="js/hardware/receipt-printer.js?v=7833fix47g"></script>
+<!-- Preserved FIX47G marker: receipt-printer.js?v=7833fix47g -->
+<script src="js/hardware/receipt-printer.js?v=fix85"></script>
 <!-- FIX48：預存入場改由手機後台確認，不再建立或處理列印佇列。 -->
 <script src="js/cloud/prepaid-print-queue.js?v=7833fix48"></script>
 <!-- Preserved FIX26F cache marker: js/modules/payment.js?v=7833fix26f -->
@@ -2040,7 +2049,7 @@ content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     function updateVersionBadge() {
         var badge = document.getElementById("monsterEnterpriseStatus");
         if (!badge) return false;
-        badge.textContent = "V7.8.3.3 · FIX83 · ONLINE";
+        badge.textContent = "V7.8.3.3 · FIX86 · ONLINE";
         return true;
     }
     if (!updateVersionBadge()) {

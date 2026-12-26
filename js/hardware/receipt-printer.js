@@ -9,6 +9,8 @@
     var BASE_URLS = ["http://127.0.0.1:8765/v1", "http://localhost:8765/v1"];
     var PAIRING_KEY = "monsterCashBridgePairingKeyV1";
     var API_TIMEOUT_MS = 7000;
+    var RECEIPT_RESPONSE_TIMEOUT_MS = 25000;
+    var preferredBaseUrl = BASE_URLS[0];
 
     function pairingKey() {
         return String(localStorage.getItem(PAIRING_KEY) || "").trim();
@@ -32,6 +34,8 @@
             var xhr = new XMLHttpRequest();
             var settled = false;
             var timer;
+            var timeoutMs = path === "/receipts" && options.method === "POST"
+                ? RECEIPT_RESPONSE_TIMEOUT_MS : API_TIMEOUT_MS;
 
             function finish(error, data) {
                 if (settled) return;
@@ -43,17 +47,18 @@
 
             try {
                 xhr.open(options.method || "GET", baseUrl + path, true);
-                xhr.timeout = API_TIMEOUT_MS;
+                xhr.timeout = timeoutMs;
                 xhr.setRequestHeader("X-Monster-Bridge-Key", pairingKey());
                 xhr.setRequestHeader("Content-Type", "application/json");
             } catch (openError) {
                 openError.code = openError.code || "CONTROLLER_CONNECTION_FAILED";
+                openError.requestNotSent = true;
                 finish(openError);
                 return;
             }
 
             xhr.onreadystatechange = function () {
-                if (xhr.readyState !== 4 || settled) return;
+                if (xhr.readyState !== 4 || settled || !xhr.status) return;
                 try { finish(null, parseResponse(Number(xhr.status || 0), xhr.responseText || "")); }
                 catch (responseError) { finish(responseError); }
             };
@@ -70,11 +75,11 @@
             timer = setTimeout(function () {
                 var error;
                 if (settled) return;
-                try { xhr.abort(); } catch (ignore) {}
                 error = new Error("收據機控制器連線逾時，請確認 Controller 正在執行");
                 error.code = "CONTROLLER_TIMEOUT";
                 finish(error);
-            }, API_TIMEOUT_MS + 500);
+                try { xhr.abort(); } catch (ignore) {}
+            }, timeoutMs + 500);
             try {
                 xhr.send(options.body !== undefined ? JSON.stringify(options.body) : null);
             } catch (sendError) {
@@ -108,11 +113,18 @@
 
     function api(path, options) {
         options = options || {};
-        return requestAt(BASE_URLS[0], path, options).catch(function (firstError) {
+        var first = preferredBaseUrl;
+        var second = first === BASE_URLS[0] ? BASE_URLS[1] : BASE_URLS[0];
+        return requestAt(first, path, options).catch(function (firstError) {
             if (firstError && (firstError.code === "PAIRING_REQUIRED" || firstError.code === "HTTP_401" || firstError.code === "HTTP_403")) {
                 throw firstError;
             }
-            return requestAt(BASE_URLS[1], path, options).catch(function (secondError) {
+            // 原始請求可能已出紙。只有查詢或確定尚未送出的列印可換位址。
+            if (options.method === "POST" && !firstError.requestNotSent) throw firstError;
+            return requestAt(second, path, options).then(function (result) {
+                preferredBaseUrl = second;
+                return result;
+            }).catch(function (secondError) {
                 secondError.message = (secondError.message || "無法連接售票機 Controller") + "（已嘗試 127.0.0.1 與 localhost）";
                 throw secondError;
             });
@@ -285,7 +297,29 @@
 
     function persistOrder(order) {
         order.updatedAt = Date.now();
+        // 雲端同步可能在等出紙時換掉售票紀錄內的物件。只回寫列印欄位。
+        var current = Array.isArray(window.salesHistory) && window.salesHistory.find(function (item) {
+            return item && item.orderNo === order.orderNo;
+        });
+        if (current && current !== order &&
+            Number(current.receiptPrintRequestedAt || 0) <= Number(order.receiptPrintRequestedAt)) {
+            Object.keys(order).forEach(function (key) {
+                if (key.indexOf("receiptPrint") === 0 || key.indexOf("receiptReprint") === 0 ||
+                    key === "receiptLastReprintedAt") current[key] = order[key];
+            });
+            current.updatedAt = Math.max(Number(current.updatedAt || 0), order.updatedAt);
+        }
         if (typeof saveSalesHistory === "function") saveSalesHistory();
+    }
+
+    function confirmsPrinted(result, request) {
+        if (!result || result.ok === false ||
+            (result.jobId && result.jobId !== request.jobId) ||
+            (result.orderNo && result.orderNo !== request.orderNo)) return false;
+        var state = String(result.state || "").trim().toUpperCase();
+        var status = String(result.status || "").trim().toUpperCase();
+        if (state || status) return (!state || state === "PRINTED") && (!status || status === "PRINTED");
+        return result.ok === true && Number(result.bytesWritten) > 0 && Number(result.finishedAt) > 0;
     }
 
     function printOrder(order, options) {
@@ -309,6 +343,13 @@
         persistOrder(order);
 
         return api("/receipts", { method: "POST", body: request }).then(function (result) {
+            if (!confirmsPrinted(result, request)) {
+                var error = new Error(result && result.message || "控制器未確認已出紙，請先核對原訂單與出紙口。");
+                error.receipt = result;
+                throw error;
+            }
+            return result;
+        }).then(function (result) {
             order.receiptPrintStatus = "printed";
             order.receiptPrintJobId = request.jobId;
             order.receiptPrintedAt = Number(result.finishedAt || Date.now());
@@ -318,21 +359,25 @@
                 order.receiptReprintCount = Number(order.receiptReprintCount || 0) + 1;
                 order.receiptLastReprintedAt = Date.now();
             }
-            persistOrder(order);
-            if (window.MonsterAuth) {
+            try { persistOrder(order); }
+            catch (storageError) { console.error("[MonsterReceiptPrinter] 已出紙，列印狀態儲存失敗", storageError); }
+            try {
+                if (!window.MonsterAuth) return result;
                 MonsterAuth.audit(
                     options.reprint ? "order.receipt_reprint" : "order.receipt_print",
                     (options.reprint ? "補印" : "列印") + "實體收據：" + order.orderNo,
                     { source: options.reprint ? "staff" : "kiosk", targetType: "order", targetId: order.orderNo }
                 );
-            }
+            } catch (auditError) { console.warn("[MonsterReceiptPrinter] 列印紀錄寫入失敗", auditError); }
             return result;
-        }).catch(function (error) {
+        }, function (error) {
             var receipt = error.receipt || {};
-            order.receiptPrintStatus = String(receipt.state || "failed").toLowerCase();
+            var state = String(receipt.state || "").toLowerCase();
+            order.receiptPrintStatus = state && state !== "printed" ? state : "unconfirmed";
             order.receiptPrintLastError = error.message || String(error);
             order.receiptPrintFailedAt = Date.now();
-            persistOrder(order);
+            try { persistOrder(order); }
+            catch (storageError) { console.error("[MonsterReceiptPrinter] 列印錯誤狀態儲存失敗", storageError); }
             throw error;
         });
     }

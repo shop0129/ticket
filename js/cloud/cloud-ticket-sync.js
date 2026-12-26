@@ -77,10 +77,10 @@
         }catch(error){}
     }
 
-    function recoverTicketCatalog(){
+    function recoverTicketCatalog(skipExistingBackup){
 
         if(ticketCount(ticketData) > 0){
-            saveGoodTicketBackup(ticketData);
+            if(!skipExistingBackup) saveGoodTicketBackup(ticketData);
             return false;
         }
 
@@ -94,10 +94,11 @@
             ? MonsterTicketDataSync.normalizeMap(backup)
             : cloneValue(backup);
 
-        localStorage.setItem(
-            "ticketData",
-            JSON.stringify(ticketData)
-        );
+        try{
+            localStorage.setItem("ticketData", JSON.stringify(ticketData));
+        }catch(error){
+            console.warn("[MonsterTicketCloud] 無法儲存恢復的票券資料", error);
+        }
 
         if(typeof renderTicketCatalog === "function"){
             renderTicketCatalog();
@@ -835,8 +836,8 @@
 
     window.MonsterTicketCloud.recoverCatalog =
     function(){
-        var recovered = recoverTicketCatalog();
-        if(typeof renderTicketCatalog === "function"){
+        var recovered = recoverTicketCatalog(true);
+        if(!recovered && typeof renderTicketCatalog === "function"){
             renderTicketCatalog();
         }
         return recovered;

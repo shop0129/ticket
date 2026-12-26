@@ -12,6 +12,8 @@ var progressText = document.getElementById("progressText");
 var progressTextValue = document.getElementById("progressTextValue");
 var printStatus = document.getElementById("printStatus");
 var receiptReturnCountdown = document.getElementById("receiptReturnCountdown");
+var receiptPrintAssist = document.getElementById("receiptPrintAssist");
+var receiptPrintOrder = document.getElementById("receiptPrintOrder");
 var successTitle = document.querySelector(".success-title");
 var successItemsArea = document.querySelector(".success-items");
 var activeReceiptProgressTimer = null;
@@ -19,7 +21,8 @@ var activeReceiptProgressFrame = null;
 var activeReceiptPrintToken = 0;
 var RECEIPT_PROGRESS_LIMIT = 94;
 var RECEIPT_PROGRESS_RAMP_MS = 3600;
-var RECEIPT_PRINT_WATCHDOG_MS = 18000;
+var RECEIPT_PRINT_SLOW_MS = 6000;
+var RECEIPT_PRINT_WATCHDOG_MS = 30000;
 // FIX50: keep an independent completion watchdog. showPage() may clear the
 // visible countdown interval, but it must never strand a paid customer here.
 var completedReceiptHomeTimer = null;
@@ -122,6 +125,7 @@ function resetPrintDisplay() {
     }
     countdownNumber.innerHTML = "";
     if (receiptReturnCountdown) receiptReturnCountdown.hidden = true;
+    if (receiptPrintAssist) receiptPrintAssist.hidden = true;
     printStatus.textContent = "正在準備列印收據…";
     printStatus.classList.remove("print-finish");
     printStatus.classList.remove("print-warning");
@@ -221,9 +225,12 @@ function startSmoothReceiptProgress(startedAt, token) {
     // interval 與 CSS 合成層動畫並行，任一可用就會有連續可見進度。
     activeReceiptProgressTimer = setInterval(function () {
         if (token !== activeReceiptPrintToken) return;
-        setReceiptProgressText(
-            calculateReceiptProgress(Date.now() - startedAt) + "%"
-        );
+        var value = calculateReceiptProgress(Date.now() - startedAt);
+        setReceiptProgressText(value + "%");
+        if (value >= RECEIPT_PROGRESS_LIMIT) {
+            clearInterval(activeReceiptProgressTimer);
+            activeReceiptProgressTimer = null;
+        }
     }, 120);
 
     function tick() {
@@ -248,6 +255,7 @@ function startSmoothReceiptProgress(startedAt, token) {
 // 完成列印
 // =========================================
 function finishPrintAnimation(order, physicalPrinted) {
+    if (receiptPrintAssist) receiptPrintAssist.hidden = true;
     clearInterval(activeReceiptProgressTimer);
     activeReceiptProgressTimer = null;
     stopReceiptProgressFrame();
@@ -285,6 +293,9 @@ function finishPrintAnimation(order, physicalPrinted) {
 }
 
 function showReceiptPrintRecovery(error) {
+    if (receiptPrintOrder) receiptPrintOrder.textContent =
+        currentPrintOrder && currentPrintOrder.orderNo ? "訂單 " + currentPrintOrder.orderNo : "";
+    if (receiptPrintAssist) receiptPrintAssist.hidden = false;
     clearInterval(activeReceiptProgressTimer);
     activeReceiptProgressTimer = null;
     stopReceiptProgressFrame();
@@ -294,7 +305,7 @@ function showReceiptPrintRecovery(error) {
     progressFill.style.webkitAnimation = "none";
     progressFill.style.transform = "scaleX(1)";
     progressFill.style.webkitTransform = "scaleX(1)";
-    progressFill.style.width = "100%";
+    progressFill.style.width = "94%";
     progressFill.style.background = "#ef5350";
     setReceiptProgressText("需要處理");
     printStatus.innerHTML = "⚠️ 收據未確認列印";
@@ -307,20 +318,18 @@ function showReceiptPrintRecovery(error) {
     if (message) {
         message.textContent = (error && error.message)
             ? error.message
-            : "請通知員工檢查紙張與印表機，再從訂單明細執行補印。";
+            : "請先核對出紙口與原訂單，再決定是否補印。";
     }
     if (recovery) recovery.classList.add("show");
     countdownNumber.innerHTML = "";
 }
 
 function openReceiptPrintRecovery() {
-    playClick();
     if (window.MonsterAuth && MonsterAuth.getCurrentUser && MonsterAuth.getCurrentUser()) {
         if (typeof openSalesHistory === "function") openSalesHistory();
         return;
     }
     showPage("adminLoginPage");
-    alert("請由店長或員工登入，進入售票紀錄後補印這筆訂單。");
 }
 // =========================================
 // 列印完成倒數
@@ -408,16 +417,19 @@ function finishCompletedOrderAndReturn() {
     return true;
 }
 
-function receiptPrintWithWatchdog(order, options) {
+function receiptPrintWithWatchdog(order, options, onSlow, onTimeout) {
     var settled = false;
     return new Promise(function (resolve, reject) {
+        var slowTimer = setTimeout(onSlow, RECEIPT_PRINT_SLOW_MS);
         var timer = setTimeout(function () {
             var error;
             if (settled) return;
             settled = true;
-            error = new Error("收據機已等待 18 秒但尚未回覆；訂單已保留，請由員工確認紙張後再補印。");
+            clearTimeout(slowTimer);
+            error = new Error("等待收據機回覆已逾時。請先核對原訂單與出紙口，再決定是否補印。");
             error.code = "RECEIPT_CONFIRM_TIMEOUT";
             reject(error);
+            onTimeout(error);
         }, RECEIPT_PRINT_WATCHDOG_MS);
         Promise.resolve().then(function () {
             return MonsterReceiptPrinter.printOrder(order, options);
@@ -425,11 +437,13 @@ function receiptPrintWithWatchdog(order, options) {
             if (settled) return;
             settled = true;
             clearTimeout(timer);
+            clearTimeout(slowTimer);
             resolve(result);
         }, function (error) {
             if (settled) return;
             settled = true;
             clearTimeout(timer);
+            clearTimeout(slowTimer);
             reject(error);
         });
     });
@@ -473,6 +487,7 @@ function startPrintAnimation() {
     var targetOrder = currentPrintOrder;
     var targetIsReprint = !!isReprint;
     var token = ++activeReceiptPrintToken;
+    var timedOut = false;
     var hasPhysicalPrinter = window.MonsterReceiptPrinter &&
         typeof MonsterReceiptPrinter.printOrder === "function" &&
         MonsterReceiptPrinter.hasPairing();
@@ -495,19 +510,37 @@ function startPrintAnimation() {
         });
     }
 
+    if (receiptPrintOrder) receiptPrintOrder.textContent = targetOrder ? "訂單 " + targetOrder.orderNo : "";
+    if (receiptPrintAssist) receiptPrintAssist.hidden = false;
+
     // 讓結帳先寫完交易狀態，送印不依賴 WebView 計時器或繪製影格。
     return Promise.resolve()
         .then(function () {
             if (token !== activeReceiptPrintToken) return false;
             printStatus.textContent = "正在等待收據機確認…";
-            return receiptPrintWithWatchdog(targetOrder, { reprint: targetIsReprint });
+            return receiptPrintWithWatchdog(targetOrder, { reprint: targetIsReprint }, function () {
+                if (token !== activeReceiptPrintToken) return;
+                stopReceiptProgressFrame();
+                clearInterval(activeReceiptProgressTimer);
+                activeReceiptProgressTimer = null;
+                progressFill.classList.remove("receipt-progress-running");
+                progressText.classList.remove("receipt-progress-text-running");
+                progressFill.style.animation = "none";
+                progressFill.style.webkitAnimation = "none";
+                progressFill.style.width = RECEIPT_PROGRESS_LIMIT + "%";
+                setReceiptProgressText("等待回覆");
+                printStatus.textContent = "收據確認較慢，若已出紙可先取走";
+            }, function (error) {
+                timedOut = true;
+                if (token === activeReceiptPrintToken) showReceiptPrintRecovery(error);
+            });
         })
         .then(function (result) {
             if (token === activeReceiptPrintToken) finishPrintAnimation(targetOrder, true);
             return result;
         })
         .catch(function (error) {
-            if (token === activeReceiptPrintToken) showReceiptPrintRecovery(error);
+            if (!timedOut && token === activeReceiptPrintToken) showReceiptPrintRecovery(error);
             return { ok: false, error: error };
         });
 }

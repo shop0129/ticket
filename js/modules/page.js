@@ -212,6 +212,40 @@ function clearStartButtonState() {
     startButton.removeAttribute("data-ticket-request");
 }
 
+function showHomeStartStatus(message) {
+    var status = document.getElementById("homeStartStatus");
+    if (!status) return;
+    status.textContent = message;
+    status.hidden = !message;
+}
+
+function notifyCheckoutStartBlocked() {
+    showHomeStartStatus("上一筆交易仍在確認中，請由員工先核對原訂單。");
+    notifyNativeStartBlocked("checkout");
+}
+
+function refreshCatalogAfterTicketEntry(requestId, source) {
+    setTimeout(function () {
+        if (requestId !== activeTicketPageRequest || activePageId() !== "ticketPage") return;
+        var status = document.getElementById("ticketCatalogEntryStatus");
+        if (status) status.hidden = true;
+        // FIX78 的票券恢復放在切頁後執行，避免讀寫備份或重繪拖住首頁。
+        try {
+            if (window.MonsterTicketCloud && typeof window.MonsterTicketCloud.recoverCatalog === "function") {
+                window.MonsterTicketCloud.recoverCatalog();
+            } else if (typeof renderTicketCatalog === "function") {
+                renderTicketCatalog();
+            }
+            Promise.resolve(waitForTicketCatalogReady()).catch(function () {
+                recordKioskRoute("CATALOG_WARM_FAILED", source || "web");
+            });
+        } catch (error) {
+            recordKioskRoute("CATALOG_REFRESH_FAILED", error && error.message || "catalog");
+            if (status) status.hidden = false;
+        }
+    }, 50);
+}
+
 function cancelTicketEntryRequest(reason) {
     activeTicketPageRequest += 1;
     trustedTicketPageRequest = 0;
@@ -228,7 +262,6 @@ function cancelPendingHomeRoute(reason) {
 
 function openTicketsNow(source) {
     var requestId;
-    var startButton = document.getElementById("startBtn");
     if (!isHomePageActive()) {
         recordKioskRoute("START_REJECTED", "home-not-active");
         notifyNativeStartBlocked("home-not-active");
@@ -236,42 +269,26 @@ function openTicketsNow(source) {
     }
     if (isCheckoutStartBlocked()) {
         recordKioskRoute("START_REJECTED", "checkout");
-        notifyNativeStartBlocked("checkout");
+        notifyCheckoutStartBlocked();
         return "BLOCKED";
     }
 
-    // FIX78：每次進入購票頁都確認票券目錄不是空的，
-    // 並重新顯示曾被空快照隱藏的分類與票卡。
-    if(
-        window.MonsterTicketCloud &&
-        typeof window.MonsterTicketCloud.recoverCatalog === "function"
-    ){
-        window.MonsterTicketCloud.recoverCatalog();
-    }else if(typeof renderTicketCatalog === "function"){
-        renderTicketCatalog();
-    }
+    showHomeStartStatus("");
     cancelPendingHomeRoute("start");
     requestId = ++activeTicketPageRequest;
     trustedTicketPageRequest = requestId;
-    if (startButton) {
-        startButton.style.pointerEvents = "none";
-        startButton.setAttribute("aria-busy", "true");
-        startButton.setAttribute("data-ticket-request", String(requestId));
-    }
     if (!permitTicketPageForManualStart(requestId) || !showPage("ticketPage")) {
-        clearStartButtonState();
+        cancelTicketEntryRequest("route-blocked");
+        showHomeStartStatus("無法開啟票種頁，請通知員工。");
         notifyNativeStartBlocked("route");
         return "BLOCKED";
     }
-    playClick();
     clearStartButtonState();
     notifyNativeTicketReady(source || "web");
     recordKioskRoute("TICKET_VISIBLE", source || "web");
-    // The local fallback catalog is already complete. Remote/custom images may
-    // continue warming, but their promise is never allowed to route a page.
-    waitForTicketCatalogReady().catch(function () {
-        recordKioskRoute("CATALOG_WARM_FAILED", source || "web");
-    });
+    refreshCatalogAfterTicketEntry(requestId, source);
+    try { if (typeof playClick === "function") playClick(); }
+    catch (error) { recordKioskRoute("START_SOUND_FAILED", source || "web"); }
     return "TICKET_READY";
 }
 
@@ -379,6 +396,8 @@ function showPage(pageId) {
             pageId = "ticketPage";
         }
     }
+    var target = document.getElementById(pageId);
+    if (!target) return false;
     // FIX18：首頁進入票種頁只能由本頁剛收到的真人「開始購票」點擊授權。
     // Controller 恢復、舊計時器、合成 click 與遮罩穿透事件都不能替客人開始購票。
     if (
@@ -398,9 +417,7 @@ function showPage(pageId) {
     document.querySelectorAll(".page").forEach(function (page) {
         page.classList.remove("active");
     });
-    document
-        .getElementById(pageId)
-        .classList.add("active");
+    target.classList.add("active");
     if (pageId === "homePage" && previousPage !== "homePage") {
         markHomeStable("show-page");
     }
@@ -415,7 +432,7 @@ function openTicketsFromNative(source) {
         releaseWebOnlyPaymentLock();
         if (hasBlockingCheckoutTransaction()) {
             recordKioskRoute("NATIVE_START_BLOCKED", "checkout");
-            notifyNativeStartBlocked("checkout");
+            notifyCheckoutStartBlocked();
             return "BLOCKED";
         }
         document.querySelectorAll(".page").forEach(function (page) {
@@ -432,7 +449,7 @@ function openTicketsFromNative(source) {
     }
     if (isCheckoutStartBlocked()) {
         recordKioskRoute("NATIVE_START_BLOCKED", "checkout");
-        notifyNativeStartBlocked("checkout");
+        notifyCheckoutStartBlocked();
         return "BLOCKED";
     }
     recordKioskRoute("NATIVE_START_ACCEPTED", source || "kiosk124");
@@ -469,9 +486,7 @@ document
         event.preventDefault();
     }
     if (!isTrustedManualStart(event)) return;
-    if (openTicketsNow("browser-start") !== "TICKET_READY") {
-        alert("系統正在確認上一筆交易，請稍候幾秒後再按「開始購票」。");
-    }
+    openTicketsNow("browser-start");
 });
 
 function openAdminLoginFromHome(event) {
