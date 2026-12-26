@@ -13,7 +13,8 @@ content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="小怪獸售票">
-<meta name="monster-app-version" content="V7.8.3.3 FIX86 Ticket Start">
+<meta name="monster-app-version" content="V7.8.3.3 FIX87 Local Startup">
+<meta id="kioskFirebaseSdkBase" content="https://www.gstatic.com/firebasejs/8.10.1/">
 <!-- V7.8.3.3 · FIX29A CONTROLLER115 COIN RESET MANAGER -->
 <!-- Preserved regression marker: V7.8.3.3 · FIX27B CONSUME POINTS 10 STEP -->
 <!-- Preserved regression marker: V7.8.3.3 · FIX27A MEMBER PIN PORTAL -->
@@ -1832,17 +1833,14 @@ content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 
 <script src="js/utils/legacy-polyfills.js?v=72c"></script>
 <!-- Preserved regression marker: js/core/enterprise-core.js?v=7833fix24 -->
-<script src="js/core/enterprise-core.js?v=fix86"></script>
+<script src="js/core/enterprise-core.js?v=fix87"></script>
 <script src="js/core/enterprise-bridge.js?v=740"></script>
 <script src="js/core/enterprise-guards.js?v=740"></script>
 
-<!-- Firebase 8.x：舊版 Android WebView 相容 -->
-<script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js" onerror="window.MonsterFirebaseSdkFailed=true"></script>
-<script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js" onerror="window.MonsterFirebaseSdkFailed=true"></script>
-<script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js" onerror="window.MonsterFirebaseSdkFailed=true"></script>
-<script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-functions.js" onerror="window.MonsterFirebaseSdkFailed=true"></script>
+<!-- Firebase 8.x：售票機首頁可操作後，由 firebase-connect 在背景載入。 -->
+<!-- Firebase apps load firebase-app.js, firebase-auth.js, firebase-database.js and firebase-functions.js. -->
 <script src="js/cloud/firebase-config.js?v=72c"></script>
-<script src="js/cloud/firebase-connect.js?v=72c"></script>
+<script src="js/cloud/firebase-connect.js?v=fix87"></script>
 <script src="js/cloud/firebase-role-config.js?v=fix31"></script>
 <script src="js/config/state.js?v=72c"></script>
 <script src="js/core/reward-engine.js?v=782"></script>
@@ -1854,7 +1852,7 @@ content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <script src="js/utils/helper.js?v=72c"></script>
 <script src="js/utils/sound.js?v=72c"></script>
     
-<script src="js/modules/page.js?v=fix86"></script>
+<script src="js/modules/page.js?v=fix87"></script>
 <script src="js/modules/history.js?v=7833fix62"></script>
 <script src="js/cloud/cloud-order-sync.js?v=fix77"></script>
 <!-- Preserved FIX37 marker: js/cloud/cloud-dashboard-sync.js?v=fix37 -->
@@ -1878,7 +1876,8 @@ content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <script src="js/cloud/member-portal-admin.js?v=7833fix27a"></script>
 <script src="js/modules/ticketValidation.js?v=7627"></script>
 <!-- Preserved regression marker: js/modules/consumePoints.js?v=7833fix9 -->
-<script src="js/modules/consumePoints.js?v=7833fix27b"></script>
+<!-- Preserved points cache marker: consumePoints.js?v=7833fix27b -->
+<script src="js/modules/consumePoints.js?v=fix87"></script>
 <!-- Preserved FIX47 markers: receipt-printer.js?v=7833fix47 / prepaid-print-queue.js?v=7833fix47b -->
 <!-- Preserved FIX47E markers: receipt-printer.js?v=7833fix47e / prepaid-print-queue.js?v=7833fix47e -->
 <!-- Preserved FIX47F markers: receipt-printer.js?v=7833fix47f / prepaid-print-queue.js?v=7833fix47f -->
@@ -1923,7 +1922,7 @@ content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 
 <!-- FIX25 uses the single live Enterprise status badge. -->
 
-<script src="js/cloud/cloud-order-lifecycle.js?v=fix75"></script>
+<script src="js/cloud/cloud-order-lifecycle.js?v=fix87"></script>
 <script src="js/cloud/v71-migration.js?v=72"></script>
 <script src="js/pwa/pwa-manager.js?v=73f1fix1"></script>
 <script>
@@ -2049,7 +2048,7 @@ content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     function updateVersionBadge() {
         var badge = document.getElementById("monsterEnterpriseStatus");
         if (!badge) return false;
-        badge.textContent = "V7.8.3.3 · FIX86 · ONLINE";
+        badge.textContent = "V7.8.3.3 · FIX87 · ONLINE";
         return true;
     }
     if (!updateVersionBadge()) {

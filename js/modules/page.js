@@ -492,8 +492,10 @@ document
 function openAdminLoginFromHome(event) {
     if (event && typeof event.preventDefault === "function") event.preventDefault();
     cancelTicketEntryRequest("admin");
-    playClick();
-    return showPage("adminLoginPage");
+    var opened = showPage("adminLoginPage");
+    try { if (typeof playClick === "function") playClick(); }
+    catch (error) { recordKioskRoute("ADMIN_SOUND_FAILED", "web"); }
+    return opened;
 }
 function handleTicketBack(event) {
     var now = Date.now();

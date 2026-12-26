@@ -473,6 +473,11 @@
 
     function boot(){
 
+        if(document.getElementById("kioskFirebaseSdkBase") && window.MonsterCloud){
+            window.MonsterCloud.onReady(start);
+            return;
+        }
+
         if(
             !window.firebase ||
             !window.MONSTER_FIREBASE_CONFIG

@@ -16,6 +16,55 @@
     var connectionReady = false;
     var initFinished = false;
     var connectTimeout = null;
+    var kioskSdkBase = document.getElementById("kioskFirebaseSdkBase");
+    var loadedSdk = {};
+    var loadingSdk = false;
+    var sdkRetryTimer = null;
+
+    function loadSdk(name) {
+        if (loadedSdk[name]) return Promise.resolve();
+        return new Promise(function(resolve,reject){
+            var script = document.createElement("script");
+            script.src = kioskSdkBase.getAttribute("content") + "firebase-" + name + ".js";
+            script.onload = function(){
+                loadedSdk[name] = true;
+                resolve();
+            };
+            script.onerror = function(){
+                if (script.parentNode) script.parentNode.removeChild(script);
+                reject(new Error("Firebase " + name + " SDK 載入失敗"));
+            };
+            document.head.appendChild(script);
+        });
+    }
+
+    function startKioskCloud() {
+        if (loadingSdk || initFinished) return;
+        if (sdkRetryTimer) clearTimeout(sdkRetryTimer);
+        sdkRetryTimer = null;
+        showStatusPanel();
+        if (navigator.onLine === false) {
+            handleBrowserOffline();
+            return;
+        }
+        loadingSdk = true;
+        setStatus("connecting","雲端啟動中","售票頁已可操作，雲端功能仍在連線");
+        loadSdk("app").then(function(){
+            return loadSdk("auth");
+        }).then(function(){
+            return loadSdk("database");
+        }).then(function(){
+            return loadSdk("functions");
+        }).then(function(){
+            loadingSdk = false;
+            window.MonsterFirebaseSdkFailed = false;
+            initializeFirebase();
+        }).catch(function(error){
+            loadingSdk = false;
+            setStatus("warning","雲端載入失敗",error.message + "，稍後會重新連線");
+            sdkRetryTimer = setTimeout(startKioskCloud, 15000);
+        });
+    }
 
     window.MonsterCloud = window.MonsterCloud || {};
     window.MonsterCloud.readyCallbacks =
@@ -197,6 +246,10 @@
     }
 
     function handleBrowserOnline(){
+        if(kioskSdkBase && !initFinished){
+            startKioskCloud();
+            return;
+        }
         setStatus("connecting","雲端重新連線中","網路已恢復，正在重新連接 Firebase");
 
         if(window.firebase && firebase.database){
@@ -251,15 +304,16 @@
         window.MonsterCloud.readyCallbacks = [];
 
         callbacks.forEach(
-            function(callback){
-                try{
-                    callback(window.MonsterCloud);
-                }catch(error){
-                    console.error(
-                        "[MonsterCloud] ready callback error:",
-                        error
-                    );
+            function(callback,index){
+                function run(){
+                    try{
+                        callback(window.MonsterCloud);
+                    }catch(error){
+                        console.error("[MonsterCloud] ready callback error:",error);
+                    }
                 }
+                if(kioskSdkBase) setTimeout(run,index * 60);
+                else run();
             }
         );
     }
@@ -275,10 +329,15 @@
         };
     };
 
+    function startCloud(){
+        if(kioskSdkBase) setTimeout(startKioskCloud,100);
+        else initializeFirebase();
+    }
+
     if(document.readyState === "loading"){
-        document.addEventListener("DOMContentLoaded",initializeFirebase);
+        document.addEventListener("DOMContentLoaded",startCloud);
     }else{
-        initializeFirebase();
+        startCloud();
     }
 
 })();
