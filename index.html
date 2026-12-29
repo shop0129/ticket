@@ -13,7 +13,7 @@ content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="小怪獸售票">
-<meta name="monster-app-version" content="V7.8.3.3 FIX88 Receipt Status">
+<meta name="monster-app-version" content="V7.8.3.3 FIX89 Receipt Result">
 <meta id="kioskFirebaseSdkBase" content="https://www.gstatic.com/firebasejs/8.10.1/">
 <!-- V7.8.3.3 · FIX29A CONTROLLER115 COIN RESET MANAGER -->
 <!-- Preserved regression marker: V7.8.3.3 · FIX27B CONSUME POINTS 10 STEP -->
@@ -1308,6 +1308,9 @@ content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 
         </div>
 
+        <button type="button" class="back-btn" id="lookupOriginalReceipt" hidden>查詢原單列印狀態</button>
+        <p id="originalReceiptStatus" role="status"></p>
+
     </div>
 
 </section>
@@ -1395,7 +1398,7 @@ content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 
         <div class="coin-section-card">
             <h2>百元鈔補鈔</h2>
-            <p>不必輸入張數。按「開始補鈔」後將100元鈔放入 XC100；完成後由 Controller 唯讀檢查可用狀態，不會出鈔。</p>
+            <p>卡鈔排除或補鈔後，按「開始補鈔」，確認百元鈔放妥、鈔匣鎖好，再按「補鈔完成，檢查並恢復」。</p>
             <div id="note100AvailabilityLive" class="coin-refill-live">
                 尚未檢查 XC100；百元找零維持停用
             </div>
@@ -1408,7 +1411,7 @@ content="width=device-width, initial-scale=1.0, viewport-fit=cover">
                 </button>
             </div>
             <div class="coin-note-meta">
-                若 XC100 回報缺鈔或故障，百元找零會保持停用；不會因按下按鍵而假設鈔票可用。
+                檢查時不出鈔。XC100 就緒後恢復百元找零；百元找零停用時，硬幣足夠的交易會用硬幣找零。
             </div>
         </div>
 
@@ -1809,7 +1812,7 @@ content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 
 <script src="js/utils/legacy-polyfills.js?v=72c"></script>
 <!-- Preserved regression marker: js/core/enterprise-core.js?v=7833fix24 -->
-<script src="js/core/enterprise-core.js?v=fix88"></script>
+<script src="js/core/enterprise-core.js?v=fix89"></script>
 <script src="js/core/enterprise-bridge.js?v=740"></script>
 <script src="js/core/enterprise-guards.js?v=740"></script>
 
@@ -1824,12 +1827,12 @@ content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <script src="js/core/ticket-data-sync-engine.js?v=782"></script>
 <script src="js/config/data.js?v=7627"></script>
     
-<script src="js/utils/storage.js?v=72c"></script>
+<script src="js/utils/storage.js?v=fix89"></script>
 <script src="js/utils/helper.js?v=72c"></script>
 <script src="js/utils/sound.js?v=72c"></script>
     
 <script src="js/modules/page.js?v=fix87"></script>
-<script src="js/modules/history.js?v=7833fix62"></script>
+<script src="js/modules/history.js?v=fix89"></script>
 <script src="js/cloud/cloud-order-sync.js?v=fix77"></script>
 <!-- Preserved FIX37 marker: js/cloud/cloud-dashboard-sync.js?v=fix37 -->
 <script src="js/cloud/cloud-dashboard-sync.js?v=7833fix62"></script>    
@@ -1858,7 +1861,7 @@ content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <!-- Preserved FIX47E markers: receipt-printer.js?v=7833fix47e / prepaid-print-queue.js?v=7833fix47e -->
 <!-- Preserved FIX47F markers: receipt-printer.js?v=7833fix47f / prepaid-print-queue.js?v=7833fix47f -->
 <!-- Preserved FIX47G marker: receipt-printer.js?v=7833fix47g -->
-<script src="js/hardware/receipt-printer.js?v=fix85"></script>
+<script src="js/hardware/receipt-printer.js?v=fix89"></script>
 <!-- FIX48：預存入場改由手機後台確認，不再建立或處理列印佇列。 -->
 <script src="js/cloud/prepaid-print-queue.js?v=7833fix48"></script>
 <!-- Preserved FIX26F cache marker: js/modules/payment.js?v=7833fix26f -->
@@ -2024,7 +2027,7 @@ content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     function updateVersionBadge() {
         var badge = document.getElementById("monsterEnterpriseStatus");
         if (!badge) return false;
-        badge.textContent = "V7.8.3.3 · FIX88 · ONLINE";
+        badge.textContent = "V7.8.3.3 · FIX89 · ONLINE";
         return true;
     }
     if (!updateVersionBadge()) {

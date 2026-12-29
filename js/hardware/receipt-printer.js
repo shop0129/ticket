@@ -9,7 +9,8 @@
     var BASE_URLS = ["http://127.0.0.1:8765/v1", "http://localhost:8765/v1"];
     var PAIRING_KEY = "monsterCashBridgePairingKeyV1";
     var API_TIMEOUT_MS = 7000;
-    var RECEIPT_RESPONSE_TIMEOUT_MS = 25000;
+    var RECEIPT_RESPONSE_TIMEOUT_MS = 18000;
+    var RECEIPT_LOOKUP_TIMEOUT_MS = 3000;
     var preferredBaseUrl = BASE_URLS[0];
 
     function pairingKey() {
@@ -29,13 +30,18 @@
         return data;
     }
 
+    function requestTimeout(path, options) {
+        if (path === "/receipts" && options.method === "POST") return RECEIPT_RESPONSE_TIMEOUT_MS;
+        if (path.indexOf("/receipts/") === 0) return RECEIPT_LOOKUP_TIMEOUT_MS;
+        return API_TIMEOUT_MS;
+    }
+
     function xhrRequest(baseUrl, path, options) {
         return new Promise(function (resolve, reject) {
             var xhr = new XMLHttpRequest();
             var settled = false;
             var timer;
-            var timeoutMs = path === "/receipts" && options.method === "POST"
-                ? RECEIPT_RESPONSE_TIMEOUT_MS : API_TIMEOUT_MS;
+            var timeoutMs = requestTimeout(path, options);
 
             function finish(error, data) {
                 if (settled) return;
@@ -99,9 +105,24 @@
             }
         };
         if (options.body !== undefined) request.body = JSON.stringify(options.body);
-        return fetch(baseUrl + path, request).then(function (response) {
-            return response.text().then(function (responseText) {
-                return parseResponse(response.status, responseText);
+        return new Promise(function (resolve, reject) {
+            var timer = setTimeout(function () {
+                var error = new Error("收據機控制器連線逾時");
+                error.code = "CONTROLLER_TIMEOUT";
+                reject(error);
+            }, requestTimeout(path, options));
+            Promise.resolve().then(function () {
+                return fetch(baseUrl + path, request);
+            }).then(function (response) {
+                return response.text().then(function (responseText) {
+                    return parseResponse(response.status, responseText);
+                });
+            }).then(function (result) {
+                clearTimeout(timer);
+                resolve(result);
+            }, function (error) {
+                clearTimeout(timer);
+                reject(error);
             });
         });
     }
@@ -116,7 +137,7 @@
         var first = preferredBaseUrl;
         var second = first === BASE_URLS[0] ? BASE_URLS[1] : BASE_URLS[0];
         return requestAt(first, path, options).catch(function (firstError) {
-            if (firstError && (firstError.code === "PAIRING_REQUIRED" || firstError.code === "HTTP_401" || firstError.code === "HTTP_403")) {
+            if (firstError && /^(?:PAIRING_REQUIRED|RECEIPT_NOT_FOUND|HTTP_401|HTTP_403)$/.test(firstError.code || "")) {
                 throw firstError;
             }
             // 原始請求可能已出紙。只有查詢或確定尚未送出的列印可換位址。
@@ -322,6 +343,28 @@
         return result.ok === true && Number(result.bytesWritten) > 0 && Number(result.finishedAt) > 0;
     }
 
+    function lookupReceipt(jobId, orderNo) {
+        return api("/receipts/" + encodeURIComponent(jobId)).then(function (result) {
+            if (!result || result.ok === false || result.jobId !== jobId || result.orderNo !== orderNo) {
+                throw new Error("控制器回傳的列印工作或單號不符");
+            }
+            return result;
+        });
+    }
+
+    function getPrinterStatus() {
+        return api("/printer/status").then(function (result) {
+            if (result && result.ok === true) return result;
+            throw new Error(result && result.message || "控制器尚未確認能開啟收據機");
+        });
+    }
+
+    function unconfirmedReceipt(result) {
+        var error = new Error(result && result.message || "控制器未確認已出紙，請先核對原訂單與出紙口。");
+        error.receipt = result;
+        return error;
+    }
+
     function printOrder(order, options) {
         options = options || {};
         if (!order || !order.orderNo) {
@@ -343,12 +386,20 @@
         persistOrder(order);
 
         return api("/receipts", { method: "POST", body: request }).then(function (result) {
-            if (!confirmsPrinted(result, request)) {
-                var error = new Error(result && result.message || "控制器未確認已出紙，請先核對原訂單與出紙口。");
-                error.receipt = result;
+            if (!confirmsPrinted(result, request)) throw unconfirmedReceipt(result);
+            return result;
+        }).catch(function (error) {
+            var state = String(error.receipt && error.receipt.state || "").toUpperCase();
+            if (state === "FAILED_BEFORE_WRITE" || state === "UNCERTAIN" ||
+                error.requestNotSent || /^(?:INVALID_RECEIPT|PAIRING_REQUIRED|HTTP_40[013])$/.test(error.code || "")) {
                 throw error;
             }
-            return result;
+            // A lost response does not tell us whether the serial write happened.
+            // Read the exact job from the controller journal before requesting staff help.
+            return lookupReceipt(request.jobId, request.orderNo).then(function (result) {
+                if (confirmsPrinted(result, request)) return result;
+                throw unconfirmedReceipt(result);
+            }, function () { throw error; });
         }).then(function (result) {
             order.receiptPrintStatus = "printed";
             order.receiptPrintJobId = request.jobId;
@@ -383,12 +434,15 @@
     }
 
     window.MonsterReceiptPrinter = {
-        version: "1.3-fix47g-xhr-loopback-fallback",
+        version: "1.4-fix89-receipt-result-lookup",
         hasPairing: function () { return /^\d{8}$/.test(pairingKey()); },
-        getStatus: function () { return api("/printer/status"); },
+        getStatus: getPrinterStatus,
         ensureReady: ensureReady,
         clearPairing: clearPairingKey,
         printOrder: printOrder,
+        getOriginalJob: function (order) {
+            return lookupReceipt(originalJobId(order), String(order.orderNo));
+        },
         buildRequest: buildRequest
     };
 

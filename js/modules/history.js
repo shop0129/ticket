@@ -296,6 +296,28 @@ function openOrderDetail(index) {
     if (orderDetailContent) {
         orderDetailContent.innerHTML = html;
     }
+    var lookupButton = document.getElementById("lookupOriginalReceipt");
+    var receiptDetails = document.getElementById("originalReceiptStatus");
+    if (lookupButton && receiptDetails) {
+        lookupButton.hidden = !window.MonsterReceiptPrinter || !MonsterReceiptPrinter.hasPairing();
+        lookupButton.disabled = false;
+        receiptDetails.textContent = order.receiptPrintLastError ? "上次列印訊息：" + order.receiptPrintLastError : "";
+        lookupButton.onclick = function () {
+            var lookup = this.onclick;
+            this.disabled = true;
+            receiptDetails.textContent = "查詢原單列印紀錄中…";
+            MonsterReceiptPrinter.getOriginalJob(order).then(function (result) {
+                if (lookupButton.onclick !== lookup) return;
+                receiptDetails.textContent = result.state === "PRINTED"
+                    ? "控制器已將原單送往收據機，請核對實際是否出紙。"
+                    : "原單列印狀態：" + (result.message || "尚未確認出紙。請先核對出紙口。");
+            }).catch(function (error) {
+                if (lookupButton.onclick === lookup) receiptDetails.textContent = error.message || "目前無法查詢原單列印紀錄。";
+            }).then(function () {
+                if (lookupButton.onclick === lookup) lookupButton.disabled = false;
+            });
+        };
+    }
     if (typeof renderToyPointOrderPanel ===
         "function") {
         renderToyPointOrderPanel(order.orderNo);
