@@ -1,4 +1,4 @@
-// 小怪獸售票機 V7.8.3.3 FIX100 Confirm Original Receipt After Recovery
+// 小怪獸售票機 V7.8.3.3 FIX101 Kiosk Startup
 // Preserved FIX39 cache marker: fix39-linepay-device-identity
 // Preserved FIX38 cache marker: fix38-staff-dashboard-date
 // Preserved FIX37 cache marker: fix37-taipei-business-day
@@ -30,7 +30,7 @@ var CACHE_PREFIX = "monster-ticket-pwa-";
 // Preserved regression markers: 7833-fix47b-firebase-region-callable-20261022-1 / 7833-fix47d-direct-prepaid-fallback-20261023-1
 // Preserved FIX47E cache marker: 7833-fix47e-receipt-pair-recovery-20261023-1
 // Preserved test marker: fix47f-sticky-printer-recovery
-var CACHE_NAME = CACHE_PREFIX + "7833-fix100-cash-original-receipt-recovery-1";
+var CACHE_NAME = CACHE_PREFIX + "7833-fix101-kiosk-startup-1";
 var OFFLINE_PAGE = "./offline.html";
 var CORE_ASSETS = [
     "./index.html",
@@ -158,7 +158,7 @@ var CORE_ASSETS = [
 ];
 
 var INSTALL_BATCH_SIZE = 4;
-var CHECKOUT_ASSET_VERSION = "fix100";
+var CHECKOUT_ASSET_VERSION = "fix101";
 var CHECKOUT_ASSETS = [
     "./js/core/enterprise-core.js",
     "./js/modules/payment.js",
@@ -278,6 +278,24 @@ function networkFirstCodeAsset(request, exactVersion) {
     });
 }
 
+function isNativeKioskCodeRequest(request, url) {
+    if (!request.referrer || !url.searchParams.has("v") ||
+        !/\.(?:js|css)$/i.test(url.pathname)) return false;
+
+    var kioskPage = new URL(request.referrer);
+    return kioskPage.origin === url.origin && kioskPage.searchParams.has("kiosk");
+}
+
+function kioskCodeFromCache(request, exactVersion) {
+    return caches.open(CACHE_NAME).then(function (cache) {
+        // Use the exact revision previously loaded on this kiosk. A cache miss
+        // still fetches the requested file and preserves the offline fallback.
+        return cache.match(request).then(function (cached) {
+            return cached || networkFirstCodeAsset(request, exactVersion);
+        });
+    });
+}
+
 function isCodeAsset(url) {
     return /\.(?:js|css|html|webmanifest)$/i.test(url.pathname);
 }
@@ -332,7 +350,9 @@ self.addEventListener("fetch", function (event) {
         var exactVersion = CHECKOUT_ASSETS.some(function (asset) {
             return new URL(asset, self.registration.scope).pathname === url.pathname;
         });
-        event.respondWith(networkFirstCodeAsset(request, exactVersion));
+        event.respondWith(isNativeKioskCodeRequest(request, url)
+            ? kioskCodeFromCache(request, exactVersion)
+            : networkFirstCodeAsset(request, exactVersion));
         return;
     }
 
