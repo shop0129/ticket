@@ -11,6 +11,7 @@
     var API_TIMEOUT_MS = 7000;
     var RECEIPT_RESPONSE_TIMEOUT_MS = 11000;
     var RECEIPT_LOOKUP_TIMEOUT_MS = 3000;
+    var ORIGINAL_RECEIPT_ATTEMPT_KEY = "monsterLastOriginalReceiptAttemptV1";
     var preferredBaseUrl = BASE_URLS[0];
 
     function pairingKey() {
@@ -370,13 +371,34 @@
         return error;
     }
 
+    function recordOriginalAttempt(request, status, error) {
+        if (request.mode !== "ORIGINAL" || /^TEST-/.test(request.orderNo)) return;
+        try {
+            localStorage.setItem(ORIGINAL_RECEIPT_ATTEMPT_KEY, JSON.stringify({
+                orderNo: request.orderNo,
+                jobId: request.jobId,
+                status: status,
+                code: error && error.code || "",
+                message: error && error.message || ""
+            }));
+        } catch (ignore) {}
+    }
+
     function sendReceipt(request) {
         var options = { method: "POST", body: request };
+        recordOriginalAttempt(request, "正在向控制器送印");
         return api("/receipts", options).then(function (result) {
             if (!confirmsPrinted(result, request)) throw unconfirmedReceipt(result);
             return result;
         }).catch(function (error) {
             var state = String(error.receipt && error.receipt.state || "").toUpperCase();
+            if (error.requestNotSent && request.mode === "ORIGINAL" && typeof fetch === "function") {
+                recordOriginalAttempt(request, "改用替代連線送印");
+                return fetchRequest(preferredBaseUrl, "/receipts", options).then(function (result) {
+                    if (!confirmsPrinted(result, request)) throw unconfirmedReceipt(result);
+                    return result;
+                });
+            }
             if (state === "FAILED_BEFORE_WRITE" || state === "UNCERTAIN" ||
                 error.requestNotSent || /^(?:INVALID_RECEIPT|PAIRING_REQUIRED|HTTP_40[013])$/.test(error.code || "")) {
                 throw error;
@@ -390,6 +412,7 @@
                     !/^(?:CONTROLLER_TIMEOUT|CONTROLLER_CONNECTION_FAILED)$/.test(error.code || "")) throw error;
                 // Controller 116 durably claims each job ID before writing to ttyS4.
                 // Keep the same ID even if the first request reaches the controller late.
+                recordOriginalAttempt(request, "控制器查無原工作，已改用替代連線");
                 return fetchRequest(preferredBaseUrl, "/receipts", options).then(function (result) {
                     if (!confirmsPrinted(result, request)) throw unconfirmedReceipt(result);
                     return result;
@@ -421,6 +444,7 @@
         order.receiptPrintRequestedAt = Date.now();
         // The paid order is already saved. The controller persists the stable job ID before I/O.
         return sendReceipt(request).then(function (result) {
+            recordOriginalAttempt(request, "控制器已接收並寫入收據機");
             order.receiptPrintStatus = "printed";
             order.receiptPrintedAt = Number(result.finishedAt || Date.now());
             order.receiptPrintBytes = Number(result.bytesWritten || 0);
@@ -430,6 +454,7 @@
                 order.receiptReprintCount = Number(order.receiptReprintCount || 0) + 1;
                 order.receiptLastReprintedAt = Date.now();
             }
+            if (options.test) return result;
             try { persistOrder(order); }
             catch (storageError) { console.error("[MonsterReceiptPrinter] 已出紙，列印狀態儲存失敗", storageError); }
             try {
@@ -442,19 +467,20 @@
             } catch (auditError) { console.warn("[MonsterReceiptPrinter] 列印紀錄寫入失敗", auditError); }
             return result;
         }, function (error) {
+            recordOriginalAttempt(request, "送印未確認", error);
             var receipt = error.receipt || {};
             var state = String(receipt.state || "").toLowerCase();
             order.receiptPrintStatus = state && state !== "printed" ? state : "unconfirmed";
             order.receiptPrintLastError = error.message || String(error);
             order.receiptPrintFailedAt = Date.now();
-            try { persistOrder(order); }
+            try { if (!options.test) persistOrder(order); }
             catch (storageError) { console.error("[MonsterReceiptPrinter] 列印錯誤狀態儲存失敗", storageError); }
             throw error;
         });
     }
 
     window.MonsterReceiptPrinter = {
-        version: "1.5-fix92-receipt-transport-recovery",
+        version: "1.6-fix94-receipt-attempt-diagnostics",
         hasPairing: function () { return /^\d{8}$/.test(pairingKey()); },
         getStatus: getPrinterStatus,
         ensureReady: ensureReady,
@@ -462,6 +488,12 @@
         printOrder: printOrder,
         getOriginalJob: function (order) {
             return lookupReceipt(originalJobForOrder(order), String(order.orderNo));
+        },
+        getOriginalAttempt: function (orderNo) {
+            try {
+                var attempt = JSON.parse(localStorage.getItem(ORIGINAL_RECEIPT_ATTEMPT_KEY) || "null");
+                return attempt && attempt.orderNo === orderNo ? attempt : null;
+            } catch (ignore) { return null; }
         },
         buildRequest: buildRequest
     };

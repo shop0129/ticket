@@ -13,7 +13,7 @@ content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="小怪獸售票">
-<meta name="monster-app-version" content="V7.8.3.3 FIX93 Original Receipt Dispatch">
+<meta name="monster-app-version" content="V7.8.3.3 FIX94 Original Receipt Test">
 <meta id="kioskFirebaseSdkBase" content="https://www.gstatic.com/firebasejs/8.10.1/">
 <!-- V7.8.3.3 · FIX29A CONTROLLER115 COIN RESET MANAGER -->
 <!-- Preserved regression marker: V7.8.3.3 · FIX27B CONSUME POINTS 10 STEP -->
@@ -1527,17 +1527,17 @@ content="width=device-width, initial-scale=1.0, viewport-fit=cover">
                 <div class="hardware-test-icon">⏱️</div>
 
                 <div class="hardware-test-title">
-                    列印動畫
+                    自動出單測試
                 </div>
 
                 <div class="hardware-test-text">
-                    測試出票進度、成功畫面與返回流程，不建立訂單。
+                    用正式購票的原單格式送印，無需付款，也不建立訂單。
                 </div>
 
                 <button
                     class="hardware-test-btn animation-btn"
                     onclick="testPrintAnimation()">
-                    測試列印流程
+                    測試自動出單
                 </button>
 
             </div>
@@ -1814,7 +1814,7 @@ content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 
 <script src="js/utils/legacy-polyfills.js?v=72c"></script>
 <!-- Preserved regression marker: js/core/enterprise-core.js?v=7833fix24 -->
-<script src="js/core/enterprise-core.js?v=fix93"></script>
+<script src="js/core/enterprise-core.js?v=fix94"></script>
 <script src="js/core/enterprise-bridge.js?v=740"></script>
 <script src="js/core/enterprise-guards.js?v=740"></script>
 
@@ -1834,7 +1834,7 @@ content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <script src="js/utils/sound.js?v=72c"></script>
     
 <script src="js/modules/page.js?v=fix87"></script>
-<script src="js/modules/history.js?v=fix93"></script>
+<script src="js/modules/history.js?v=fix94"></script>
 <script src="js/cloud/cloud-order-sync.js?v=fix77"></script>
 <!-- Preserved FIX37 marker: js/cloud/cloud-dashboard-sync.js?v=fix37 -->
 <script src="js/cloud/cloud-dashboard-sync.js?v=7833fix62"></script>    
@@ -1849,7 +1849,7 @@ content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <script src="js/modules/businessMode.js?v=7833fix26g"></script>    
 <script src="js/modules/systemSetting.js?v=fix72"></script>
     
-<script src="js/modules/hardwareTest.js?v=72c"></script>
+<script src="js/modules/hardwareTest.js?v=fix94"></script>
 <script src="js/modules/dataManager.js?v=72c"></script>
 <script src="js/modules/member.js?v=7833fix43"></script>
 <script src="js/cloud/cloud-member-sync.js?v=72c"></script>
@@ -1863,7 +1863,7 @@ content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <!-- Preserved FIX47E markers: receipt-printer.js?v=7833fix47e / prepaid-print-queue.js?v=7833fix47e -->
 <!-- Preserved FIX47F markers: receipt-printer.js?v=7833fix47f / prepaid-print-queue.js?v=7833fix47f -->
 <!-- Preserved FIX47G marker: receipt-printer.js?v=7833fix47g -->
-<script src="js/hardware/receipt-printer.js?v=fix93"></script>
+<script src="js/hardware/receipt-printer.js?v=fix94"></script>
 <!-- FIX48：預存入場改由手機後台確認，不再建立或處理列印佇列。 -->
 <script src="js/cloud/prepaid-print-queue.js?v=7833fix48"></script>
 <!-- Preserved FIX26F cache marker: js/modules/payment.js?v=7833fix26f -->
@@ -2029,7 +2029,7 @@ content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     function updateVersionBadge() {
         var badge = document.getElementById("monsterEnterpriseStatus");
         if (!badge) return false;
-        badge.textContent = "V7.8.3.3 · FIX93 · ONLINE";
+        badge.textContent = "V7.8.3.3 · FIX94 · ONLINE";
         return true;
     }
     if (!updateVersionBadge()) {

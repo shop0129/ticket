@@ -316,6 +316,12 @@ function openOrderDetail(index) {
                 receiptDetails.textContent = error.code === "RECEIPT_NOT_FOUND" && Number(order.receiptReprintCount) > 0
                     ? "找不到原單列印工作。這筆已有補印成功紀錄，請核對收據是否已交付。"
                     : (error.message || "目前無法查詢原單列印紀錄。");
+                if (error.code === "RECEIPT_NOT_FOUND" && MonsterReceiptPrinter.getOriginalAttempt) {
+                    var attempt = MonsterReceiptPrinter.getOriginalAttempt(order.orderNo);
+                    receiptDetails.textContent += attempt
+                        ? " 本機送印紀錄：" + (attempt.message || attempt.status) + (attempt.code ? "（" + attempt.code + "）" : "")
+                        : " 本機沒有這筆原單的送印紀錄。";
+                }
             }).then(function () {
                 if (lookupButton.onclick === lookup) lookupButton.disabled = false;
             });
