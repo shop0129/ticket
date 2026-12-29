@@ -439,11 +439,13 @@
             paid: paid,
             remaining: checkout ? Math.max(0, checkout.amount - paid) : 0,
             orderNo: checkout && checkout.orderNo,
-            message: (error && error.code === "PAIRING_REQUIRED")
+            message: hasAcceptedCashEvidence(active)
+                ? "正在連接控制器確認原交易。請勿再次付款，店長可先核對訂單與實際找零。"
+                : (error && error.code === "PAIRING_REQUIRED")
                 ? "正在套用點餐機安全配對設定，完成後會自動恢復首頁。"
-                : "Controller 113 正在背景啟動，系統會自動重試，不需要重新開機。",
+                : "現金控制器正在背景啟動，系統會自動重試。",
             retry: false,
-            manage: false,
+            manage: hasAcceptedCashEvidence(active),
             cancelAllowed: false
         });
     }
@@ -762,8 +764,9 @@
 
     function pollPayment(orderNo) {
         stopPolling();
+        var transaction = active;
         api("/payments/" + encodeURIComponent(orderNo)).then(function (payload) {
-            if (!active || active.order.orderNo !== orderNo) return;
+            if (!active || active !== transaction || active.order.orderNo !== orderNo) return;
             active.lastControllerStatus = payload.status;
             active.lastPaidNtd = Number(payload.paidNtd || 0);
             active.lastCoinCount = Number(payload.coinCount || 0);
@@ -873,6 +876,7 @@
             });
             pollTimer = setTimeout(function () { pollPayment(orderNo); }, POLL_MS);
         }).catch(function (error) {
+            if (!active || active !== transaction || active.order.orderNo !== orderNo) return;
             if (error.code === "PAIRING_REQUIRED") {
                 localStorage.removeItem(PAIRING_KEY);
             }
@@ -891,7 +895,8 @@
                 remaining: active ? Math.max(0, active.order.amount - Number(active.lastPaidNtd || 0)) : 0,
                 orderNo: active && active.order.orderNo,
                 message: error.message + "。若尚未投入現金，可重新連線；若已投入，請勿建立新訂單。",
-                retry: true
+                retry: true,
+                manage: hasAcceptedCashEvidence(active)
             });
         });
     }
@@ -915,8 +920,7 @@
             showRecoveryBlocked(new Error("控制器回傳不同的出票授權，請店長核對"));
             return;
         }
-        if (previouslyStarted && !bootSessionRecovery && active.state === "ISSUE_STARTED" &&
-            savedOrder && savedOrder.receiptPrintStatus === "printing") return;
+        if (isPrintingReceiptFor(active)) return;
         active.state = "CLAIMED";
         active.authorization = {
             authorizationId: authorizationId,
@@ -1392,6 +1396,7 @@
             setLocked(false);
             return false;
         }
+        if (active && (issueConfirmation === active || isPrintingReceiptFor(active))) return true;
         if (
             bootHomeReleasePending &&
             active &&
@@ -1411,11 +1416,14 @@
             paid: paid,
             remaining: Math.max(0, amount - paid),
             orderNo: context.orderNo,
-            message: "正在連接 Controller 113；畫面會自動更新投入金額與數量。",
+            message: hasAcceptedCashEvidence(active)
+                ? "正在向控制器核對原交易。請勿再次付款。"
+                : "正在連接現金控制器；畫面會自動更新投入金額與數量。",
             coinCount: active && active.lastCoinCount,
             billCount: active && active.lastBillCount,
             counts: active && active.lastCounts,
-            cancelAllowed: paid === 0
+            cancelAllowed: !hasAcceptedCashEvidence(active),
+            manage: hasAcceptedCashEvidence(active)
         });
         if (
             hasAcceptedCashEvidence(active) &&
@@ -1430,6 +1438,12 @@
             pollPayment(active.order.orderNo);
         }
         return true;
+    }
+
+    function isPrintingReceiptFor(transaction) {
+        return !!(transaction && transaction.authorization &&
+            typeof window.isReceiptPrintInProgress === "function" &&
+            window.isReceiptPrintInProgress(transaction.order.orderNo, transaction.authorization.authorizationId));
     }
 
     window.MonsterCashBridge = {

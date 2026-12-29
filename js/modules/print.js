@@ -14,6 +14,7 @@ var receiptPrintOrder = document.getElementById("receiptPrintOrder");
 var successTitle = document.querySelector(".success-title");
 var successItemsArea = document.querySelector(".success-items");
 var activeReceiptPrintToken = 0;
+var activeReceiptOrder = null;
 var RECEIPT_PRINT_SLOW_MS = 6000;
 var RECEIPT_PRINT_WATCHDOG_MS = 30000;
 // FIX50: keep an independent completion watchdog. showPage() may clear the
@@ -164,6 +165,11 @@ function openReceiptPrintRecovery() {
         return;
     }
     showPage("adminLoginPage");
+}
+
+function isReceiptPrintInProgress(orderNo, authorizationId) {
+    return !!(activeReceiptOrder && activeReceiptOrder.orderNo === orderNo &&
+        activeReceiptOrder.printAuthorizationId === authorizationId);
 }
 // =========================================
 // 列印完成倒數
@@ -320,6 +326,7 @@ function startPrintAnimation() {
     var targetOrder = currentPrintOrder;
     var targetIsReprint = !!isReprint;
     var token = ++activeReceiptPrintToken;
+    activeReceiptOrder = targetOrder;
 
     if (receiptPrintOrder) receiptPrintOrder.textContent = targetOrder ? "訂單 " + targetOrder.orderNo : "";
     return Promise.resolve().then(function () {
@@ -345,5 +352,8 @@ function startPrintAnimation() {
     }).catch(function (error) {
         if (token === activeReceiptPrintToken) showReceiptPrintRecovery(error);
         return { ok: false, error: error };
+    }).then(function (result) {
+        if (token === activeReceiptPrintToken) activeReceiptOrder = null;
+        return result;
     });
 }
