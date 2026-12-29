@@ -31,6 +31,7 @@
     var issueConfirmation = null;
     var managerRecoveryRequested = false;
     var managerRecoveryBusy = false;
+    var nativeRecoveryPresented = null;
     // Preserved regression marker: OVERLAY_FIX_VERSION = "fix16"
     var OVERLAY_FIX_VERSION = "fix82";
     var BOOT_CANCEL_POLL_MS = 500;
@@ -228,10 +229,7 @@
                 requestCancelAndReturn();
             });
             document.getElementById("hardwareCashManage").addEventListener("click", function () {
-                if (!active) return;
-                managerRecoveryRequested = true;
-                hideOverlay();
-                if (!openManagerRecovery()) showPage("adminLoginPage");
+                if (active && active.order) requestManagerRecovery(active.order.orderNo);
             });
         }
         return overlay;
@@ -318,6 +316,13 @@
         document.getElementById("hardwareCashCancel").style.display = data.cancelAllowed ? "inline-block" : "none";
         document.getElementById("hardwareCashCancel").disabled = !!data.cancelPending;
         document.getElementById("hardwareCashManage").style.display = data.manage ? "inline-block" : "none";
+        if (data.manage && active && nativeRecoveryPresented !== active &&
+            window.MonsterNativeKiosk && typeof window.MonsterNativeKiosk.activePaymentReady === "function") {
+            try {
+                window.MonsterNativeKiosk.activePaymentReady("cash-manager-recovery");
+                nativeRecoveryPresented = active;
+            } catch (ignore) {}
+        }
     }
 
     function hideOverlay() {
@@ -1028,6 +1033,15 @@
         }) || null;
     }
 
+    function requestManagerRecovery(orderNo) {
+        if (!active || !active.order || active.order.orderNo !== orderNo ||
+            !hasAcceptedCashEvidence(active)) return false;
+        managerRecoveryRequested = true;
+        hideOverlay();
+        if (!openManagerRecovery()) showPage("adminLoginPage");
+        return true;
+    }
+
     function openManagerRecovery() {
         if (!managerRecoveryRequested || !managerAuthorized()) return false;
         var order = findRecoveryOrder(active);
@@ -1040,6 +1054,10 @@
             : "上一筆交易已處理完成";
         var paperCheck = document.getElementById("cashRecoveryPaperLabel");
         if (paperCheck) paperCheck.hidden = !!reconciliation;
+        var lookup = document.getElementById("cashRecoveryReceiptLookup");
+        var reprint = document.getElementById("cashRecoveryReceiptReprint");
+        if (lookup) lookup.hidden = !order;
+        if (reprint) reprint.hidden = !order || !!reconciliation || !order.printAuthorizationId;
         confirm.hidden = !!reconciliation;
         confirm.disabled = !!reconciliation || !order || managerRecoveryBusy;
         document.getElementById("cashRecoveryStatus").textContent = active
@@ -1052,6 +1070,48 @@
         }
         showPage("cashRecoveryPage");
         return true;
+    }
+
+    function inspectManagerReceipt(reprint) {
+        if (!managerAuthorized() || !managerRecoveryRequested || managerRecoveryBusy) return;
+        var transaction = active;
+        var order = findRecoveryOrder(transaction);
+        var printer = window.MonsterReceiptPrinter;
+        var status = document.getElementById("cashRecoveryStatus");
+        if (!order || !printer || isPrintingReceiptFor(transaction)) {
+            status.textContent = "請等待送印結束，並確認本機有原訂單與收據機連線。";
+            return;
+        }
+        if (reprint && (transaction.state === "RECONCILIATION_REQUIRED" || order.status === "cancel" ||
+            !transaction.authorization || !order.printAuthorizationId ||
+            transaction.authorization.authorizationId !== order.printAuthorizationId)) {
+            status.textContent = "目前無法核對原單的付款或出票授權，請先核對交易。";
+            return;
+        }
+        if (reprint && !window.confirm("請確認出紙口與顧客手上都沒有這張收據。確定補印原單？")) return;
+        managerRecoveryBusy = true;
+        status.textContent = "正在查詢原單列印紀錄…";
+        printer.getOriginalJob(order).catch(function (error) {
+            if (reprint && error.code === "RECEIPT_NOT_FOUND") return null;
+            throw error;
+        }).then(function (result) {
+            if (active !== transaction || !managerAuthorized()) throw new Error("交易狀態已變更，請重新核對。");
+            if (!reprint) {
+                status.textContent = result.message || "原單列印狀態：" + result.state;
+                return;
+            }
+            if (result && result.state === "CLAIMED" && Date.now() - Number(result.claimedAt || 0) < 60000) {
+                throw new Error("控制器仍在處理原單，請先等待列印結果。");
+            }
+            status.textContent = "正在補印原單…";
+            return printer.printOrder(order, { reprint: true }).then(function () {
+                status.textContent = "補印資料已送出。請確認實際出紙並交給顧客，再確認已出票。";
+            });
+        }).catch(function (error) {
+            status.textContent = error.message || "目前無法查詢原單列印結果。";
+        }).then(function () {
+            managerRecoveryBusy = false;
+        });
     }
 
     function closeManagerRecovery() {
@@ -1071,6 +1131,10 @@
         var order = findRecoveryOrder(transaction);
         var status = document.getElementById("cashRecoveryStatus");
         var button = document.getElementById("cashRecoveryConfirm");
+        if (isPrintingReceiptFor(transaction)) {
+            status.textContent = "原單仍在等待列印結果，請稍候再核對。";
+            return;
+        }
         if (!document.getElementById("cashRecoveryPaperChecked").checked) {
             status.textContent = "請先核對紙本收據，並確認這筆票券已交付。";
             return;
@@ -1485,6 +1549,8 @@
         requestHomeIfSafe: requestHomeIfSafe,
         resumeActivePayment: resumeActivePayment,
         openManagerRecovery: openManagerRecovery,
+        requestManagerRecovery: requestManagerRecovery,
+        inspectManagerReceipt: inspectManagerReceipt,
         closeManagerRecovery: closeManagerRecovery,
         confirmManagerRecovery: confirmManagerRecovery,
         onTicketAnimationFinished: function (order) {

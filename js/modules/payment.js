@@ -324,6 +324,7 @@ function showCompletedPayment(order, recovered) {
     isReprint = false;
     showPage("successPage");
     countdownNumber.innerHTML = "";
+    if (!recovered) startPrintAnimation();
     try { updateSuccessItems(); }
     catch (error) {
         var itemsBox = document.getElementById("successItems");
@@ -336,7 +337,6 @@ function showCompletedPayment(order, recovered) {
         else showReceiptPrintRecovery(new Error("LINE Pay 原訂單已保留。請先確認是否已出紙，再由員工從原單補印。"));
         return;
     }
-    startPrintAnimation();
 }
 
 function finalizePaymentContext(paymentType, context, hardware) {
@@ -353,9 +353,9 @@ function finalizePaymentContext(paymentType, context, hardware) {
         }
         return { order: saved.order, created: false };
     }
+    showCompletedPayment(saved.order);
     try { applyPaymentSideEffects(context, saved.order); }
     catch (error) { console.error("[MonsterPayment] post-sale update failed:", saved.order.orderNo, error); }
-    showCompletedPayment(saved.order);
     return { order: saved.order, created: true };
 }
 

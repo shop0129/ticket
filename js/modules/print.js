@@ -160,6 +160,9 @@ function showReceiptPrintRecovery(error) {
 }
 
 function openReceiptPrintRecovery() {
+    if (currentPrintOrder && window.MonsterCashBridge &&
+        typeof MonsterCashBridge.requestManagerRecovery === "function" &&
+        MonsterCashBridge.requestManagerRecovery(currentPrintOrder.orderNo)) return;
     if (window.MonsterAuth && MonsterAuth.getCurrentUser && MonsterAuth.getCurrentUser()) {
         if (typeof openSalesHistory === "function") openSalesHistory();
         return;
@@ -270,9 +273,15 @@ function receiptPrintWithWatchdog(order, options, onSlow) {
             error.code = "RECEIPT_CONFIRM_TIMEOUT";
             reject(error);
         }, RECEIPT_PRINT_WATCHDOG_MS);
-        Promise.resolve().then(function () {
-            return MonsterReceiptPrinter.printOrder(order, options);
-        }).then(function (result) {
+        var request;
+        try { request = MonsterReceiptPrinter.printOrder(order, options); }
+        catch (error) {
+            clearTimeout(timer);
+            clearTimeout(slowTimer);
+            reject(error);
+            return;
+        }
+        Promise.resolve(request).then(function (result) {
             if (settled) return;
             settled = true;
             clearTimeout(timer);
@@ -329,8 +338,8 @@ function startPrintAnimation() {
     activeReceiptOrder = targetOrder;
 
     if (receiptPrintOrder) receiptPrintOrder.textContent = targetOrder ? "訂單 " + targetOrder.orderNo : "";
-    return Promise.resolve().then(function () {
-        if (token !== activeReceiptPrintToken) return false;
+    var completion;
+    try {
         if (!window.MonsterReceiptPrinter ||
             typeof MonsterReceiptPrinter.printOrder !== "function" ||
             !MonsterReceiptPrinter.hasPairing()) {
@@ -338,18 +347,19 @@ function startPrintAnimation() {
                 throw new Error("實體收據機尚未連線，請通知員工核對原訂單");
             }
             finishPrintAnimation(targetOrder, false);
-            return false;
+            completion = Promise.resolve(false);
+        } else {
+            if (receiptPrintAssist) receiptPrintAssist.hidden = false;
+            completion = receiptPrintWithWatchdog(targetOrder, { reprint: targetIsReprint }, function () {
+                if (token !== activeReceiptPrintToken) return;
+                printStatus.textContent = "單據列印中，確認較慢。若已出紙，請先領取單據";
+            }).then(function (result) {
+                if (token === activeReceiptPrintToken) finishPrintAnimation(targetOrder, true);
+                return result;
+            });
         }
-
-        if (receiptPrintAssist) receiptPrintAssist.hidden = false;
-        return receiptPrintWithWatchdog(targetOrder, { reprint: targetIsReprint }, function () {
-            if (token !== activeReceiptPrintToken) return;
-            printStatus.textContent = "單據列印中，確認較慢。若已出紙，請先領取單據";
-        }).then(function (result) {
-            if (token === activeReceiptPrintToken) finishPrintAnimation(targetOrder, true);
-            return result;
-        });
-    }).catch(function (error) {
+    } catch (error) { completion = Promise.reject(error); }
+    return completion.catch(function (error) {
         if (token === activeReceiptPrintToken) showReceiptPrintRecovery(error);
         return { ok: false, error: error };
     }).then(function (result) {

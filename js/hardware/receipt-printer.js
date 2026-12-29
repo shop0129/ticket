@@ -9,7 +9,7 @@
     var BASE_URLS = ["http://127.0.0.1:8765/v1", "http://localhost:8765/v1"];
     var PAIRING_KEY = "monsterCashBridgePairingKeyV1";
     var API_TIMEOUT_MS = 7000;
-    var RECEIPT_RESPONSE_TIMEOUT_MS = 18000;
+    var RECEIPT_RESPONSE_TIMEOUT_MS = 11000;
     var RECEIPT_LOOKUP_TIMEOUT_MS = 3000;
     var preferredBaseUrl = BASE_URLS[0];
 
@@ -290,6 +290,11 @@
         return "REPRINT:" + orderNo + ":" + Date.now() + ":" + Math.floor(Math.random() * 1000000);
     }
 
+    function originalJobForOrder(order) {
+        var savedId = order.receiptPrintOriginalJobId || order.receiptPrintJobId;
+        return savedId && !/^REPRINT:/.test(savedId) ? savedId : originalJobId(order);
+    }
+
     function buildRequest(order, options) {
         options = options || {};
         var reprint = !!options.reprint;
@@ -298,7 +303,7 @@
         var dateTime = [order.date || "", order.time || ""].join(" ").trim();
         if (!dateTime) dateTime = new Date(Number(order.createdAt || Date.now())).toLocaleString("zh-TW");
         return {
-            jobId: reprint ? reprintJobId(order) : (order.receiptPrintJobId || originalJobId(order)),
+            jobId: reprint ? reprintJobId(order) : originalJobForOrder(order),
             orderNo: String(order.orderNo || order.cloudId || "NO-ORDER"),
             mode: reprint ? "REPRINT" : "ORIGINAL",
             payment: String(order.payment || "未記錄"),
@@ -365,6 +370,34 @@
         return error;
     }
 
+    function sendReceipt(request) {
+        var options = { method: "POST", body: request };
+        return api("/receipts", options).then(function (result) {
+            if (!confirmsPrinted(result, request)) throw unconfirmedReceipt(result);
+            return result;
+        }).catch(function (error) {
+            var state = String(error.receipt && error.receipt.state || "").toUpperCase();
+            if (state === "FAILED_BEFORE_WRITE" || state === "UNCERTAIN" ||
+                error.requestNotSent || /^(?:INVALID_RECEIPT|PAIRING_REQUIRED|HTTP_40[013])$/.test(error.code || "")) {
+                throw error;
+            }
+            return lookupReceipt(request.jobId, request.orderNo).then(function (result) {
+                if (confirmsPrinted(result, request)) return result;
+                throw unconfirmedReceipt(result);
+            }, function (lookupError) {
+                if (request.mode !== "ORIGINAL" || typeof XMLHttpRequest === "undefined" ||
+                    typeof fetch !== "function" || lookupError.code !== "RECEIPT_NOT_FOUND" ||
+                    !/^(?:CONTROLLER_TIMEOUT|CONTROLLER_CONNECTION_FAILED)$/.test(error.code || "")) throw error;
+                // Controller 116 durably claims each job ID before writing to ttyS4.
+                // Keep the same ID even if the first request reaches the controller late.
+                return fetchRequest(preferredBaseUrl, "/receipts", options).then(function (result) {
+                    if (!confirmsPrinted(result, request)) throw unconfirmedReceipt(result);
+                    return result;
+                });
+            });
+        });
+    }
+
     function printOrder(order, options) {
         options = options || {};
         if (!order || !order.orderNo) {
@@ -379,34 +412,21 @@
         if (!request.items.length) {
             return Promise.reject(new Error("訂單沒有可列印的購買項目"));
         }
-        if (!options.reprint) order.receiptPrintJobId = request.jobId;
+        if (!options.reprint) {
+            order.receiptPrintOriginalJobId = request.jobId;
+            order.receiptPrintJobId = request.jobId;
+        }
         order.receiptPrintStatus = "printing";
         order.receiptPrintLastError = "";
         order.receiptPrintRequestedAt = Date.now();
-        persistOrder(order);
-
-        return api("/receipts", { method: "POST", body: request }).then(function (result) {
-            if (!confirmsPrinted(result, request)) throw unconfirmedReceipt(result);
-            return result;
-        }).catch(function (error) {
-            var state = String(error.receipt && error.receipt.state || "").toUpperCase();
-            if (state === "FAILED_BEFORE_WRITE" || state === "UNCERTAIN" ||
-                error.requestNotSent || /^(?:INVALID_RECEIPT|PAIRING_REQUIRED|HTTP_40[013])$/.test(error.code || "")) {
-                throw error;
-            }
-            // A lost response does not tell us whether the serial write happened.
-            // Read the exact job from the controller journal before requesting staff help.
-            return lookupReceipt(request.jobId, request.orderNo).then(function (result) {
-                if (confirmsPrinted(result, request)) return result;
-                throw unconfirmedReceipt(result);
-            }, function () { throw error; });
-        }).then(function (result) {
+        // The paid order is already saved. The controller persists the stable job ID before I/O.
+        return sendReceipt(request).then(function (result) {
             order.receiptPrintStatus = "printed";
-            order.receiptPrintJobId = request.jobId;
             order.receiptPrintedAt = Number(result.finishedAt || Date.now());
             order.receiptPrintBytes = Number(result.bytesWritten || 0);
             order.receiptPrintLastError = "";
             if (options.reprint) {
+                order.receiptReprintJobId = request.jobId;
                 order.receiptReprintCount = Number(order.receiptReprintCount || 0) + 1;
                 order.receiptLastReprintedAt = Date.now();
             }
@@ -434,14 +454,14 @@
     }
 
     window.MonsterReceiptPrinter = {
-        version: "1.4-fix89-receipt-result-lookup",
+        version: "1.5-fix92-receipt-transport-recovery",
         hasPairing: function () { return /^\d{8}$/.test(pairingKey()); },
         getStatus: getPrinterStatus,
         ensureReady: ensureReady,
         clearPairing: clearPairingKey,
         printOrder: printOrder,
         getOriginalJob: function (order) {
-            return lookupReceipt(originalJobId(order), String(order.orderNo));
+            return lookupReceipt(originalJobForOrder(order), String(order.orderNo));
         },
         buildRequest: buildRequest
     };
