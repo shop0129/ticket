@@ -322,13 +322,11 @@ function showCompletedPayment(order, recovered) {
     currentPrintOrder = order;
     window.currentPrintOrder = order;
     isReprint = false;
-    showPage("successPage");
-    countdownNumber.innerHTML = "";
     if (!recovered) startPrintAnimation();
-    try { updateSuccessItems(); }
-    catch (error) {
-        var itemsBox = document.getElementById("successItems");
-        if (itemsBox) itemsBox.textContent = "請至櫃檯核對領取物品。";
+    try {
+        showPage("successPage");
+        updateSuccessItems();
+    } catch (error) {
         console.warn("[MonsterPayment] receipt display failed:", order.orderNo, error);
     }
     if (recovered) {

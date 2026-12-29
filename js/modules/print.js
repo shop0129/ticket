@@ -116,17 +116,21 @@ function resetPrintDisplay() {
     if (recovery) recovery.classList.remove("show");
 }
 function finishPrintAnimation(order, physicalPrinted) {
-    if (receiptPrintAssist) receiptPrintAssist.hidden = true;
-    var recovery = document.getElementById("receiptPrintRecovery");
-    if (recovery) recovery.classList.remove("show");
-    printStatus.classList.remove("print-warning");
-    printStatus.textContent =
-        physicalPrinted ? "單據列印完成，請領取單據" : "訂單已完成";
-    successTip.textContent = "歡迎來到小怪獸放電所，祝您玩得開心！";
-    printStatus.classList.add("print-finish");
-    successTitle.style.display = "block";
-    successItemsArea.style.display = "block";
-    startReturnCountdown();
+    try {
+        if (receiptPrintAssist) receiptPrintAssist.hidden = true;
+        var recovery = document.getElementById("receiptPrintRecovery");
+        if (recovery) recovery.classList.remove("show");
+        printStatus.classList.remove("print-warning");
+        printStatus.textContent =
+            physicalPrinted ? "單據列印完成，請領取單據" : "訂單已完成";
+        successTip.textContent = "歡迎來到小怪獸放電所，祝您玩得開心！";
+        printStatus.classList.add("print-finish");
+        successTitle.style.display = "block";
+        successItemsArea.style.display = "block";
+        startReturnCountdown();
+    } catch (error) {
+        console.warn("[MonsterPrint] receipt completion display failed:", error);
+    }
     if (physicalPrinted &&
         window.MonsterCashBridge &&
         typeof window.MonsterCashBridge.onTicketAnimationFinished === "function") {
@@ -340,14 +344,13 @@ function startReturnCountdown() {
 // 啟動列印
 // =========================================
 function startPrintAnimation() {
-    resetPrintDisplay();
     var targetOrder = currentPrintOrder;
     var targetIsReprint = !!isReprint;
     var token = ++activeReceiptPrintToken;
     activeReceiptOrder = targetOrder;
 
-    if (receiptPrintOrder) receiptPrintOrder.textContent = targetOrder ? "訂單 " + targetOrder.orderNo : "";
     var completion;
+    var physicalPrinterReady = false;
     try {
         if (!window.MonsterReceiptPrinter ||
             typeof MonsterReceiptPrinter.printOrder !== "function" ||
@@ -355,10 +358,9 @@ function startPrintAnimation() {
             if (targetIsReprint || (targetOrder && (targetOrder.printAuthorizationId || targetOrder.linePayTransactionId))) {
                 throw new Error("實體收據機尚未連線，請通知員工核對原訂單");
             }
-            finishPrintAnimation(targetOrder, false);
             completion = Promise.resolve(false);
         } else {
-            if (receiptPrintAssist) receiptPrintAssist.hidden = false;
+            physicalPrinterReady = true;
             completion = receiptPrintWithWatchdog(targetOrder, { reprint: targetIsReprint }, function () {
                 if (token !== activeReceiptPrintToken) return;
                 printStatus.textContent = "正在確認列印結果。若已出紙，請先領取單據";
@@ -366,14 +368,27 @@ function startPrintAnimation() {
                 if (token !== activeReceiptPrintToken) return;
                 printStatus.textContent = "已付款，正在確認收據結果";
                 successTip.textContent = "若單據已出紙，可先領取。請勿再次付款或補印。";
-            }).then(function (result) {
-                if (token === activeReceiptPrintToken) finishPrintAnimation(targetOrder, true);
-                return result;
             });
         }
     } catch (error) { completion = Promise.reject(error); }
-    return completion.catch(function (error) {
-        if (token === activeReceiptPrintToken) showReceiptPrintRecovery(error);
+
+    try {
+        resetPrintDisplay();
+        if (receiptPrintOrder) receiptPrintOrder.textContent = targetOrder ? "訂單 " + targetOrder.orderNo : "";
+        if (receiptPrintAssist && physicalPrinterReady) receiptPrintAssist.hidden = false;
+    } catch (error) {
+        console.warn("[MonsterPrint] receipt display initialization failed:", error);
+    }
+
+    return completion.then(function (result) {
+        if (token === activeReceiptPrintToken) finishPrintAnimation(targetOrder, physicalPrinterReady);
+        return result;
+    }, function (error) {
+        try {
+            if (token === activeReceiptPrintToken) showReceiptPrintRecovery(error);
+        } catch (displayError) {
+            console.error("[MonsterPrint] unable to render receipt error:", displayError, error);
+        }
         return { ok: false, error: error };
     }).then(function (result) {
         if (token === activeReceiptPrintToken) activeReceiptOrder = null;

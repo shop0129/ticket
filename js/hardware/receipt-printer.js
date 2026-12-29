@@ -11,8 +11,8 @@
     var API_TIMEOUT_MS = 7000;
     var RECEIPT_RESPONSE_TIMEOUT_MS = 11000;
     var RECEIPT_LOOKUP_TIMEOUT_MS = 3000;
-    var ORIGINAL_RECEIPT_CONFIRM_MS = 60000;
-    var RECEIPT_LATE_LOOKUP_INTERVAL_MS = 5000;
+    var ORIGINAL_CONFIRM_TIMEOUT_MS = 60000;
+    var ORIGINAL_LOOKUP_INTERVAL_MS = 4000;
     var ORIGINAL_RECEIPT_ATTEMPT_KEY = "monsterLastOriginalReceiptAttemptV1";
     var preferredBaseUrl = BASE_URLS[0];
 
@@ -125,6 +125,7 @@
                 resolve(result);
             }, function (error) {
                 clearTimeout(timer);
+                if (!error.code) error.code = "CONTROLLER_CONNECTION_FAILED";
                 reject(error);
             });
         });
@@ -386,111 +387,112 @@
         } catch (ignore) {}
     }
 
-    function receiptStillPending(error) {
-        return String(error && error.receipt && error.receipt.state || "").toUpperCase() === "CLAIMED";
+    function receiptState(error) {
+        return String(error && error.receipt && error.receipt.state || "").toUpperCase();
     }
 
-    function canStillConfirmReceipt(error) {
-        var state = String(error.receipt && error.receipt.state || "").toUpperCase();
-        if (state === "FAILED_BEFORE_WRITE" || state === "UNCERTAIN") return false;
-        return receiptStillPending(error) ||
-            /^(?:CONTROLLER_(?:TIMEOUT|CONNECTION_FAILED)|RECEIPT_(?:NOT_FOUND|ALREADY_CLAIMED)|HTTP_5\d\d)$/.test(error.code || "");
+    function canRetryDelivery(error) {
+        return !receiptState(error) && (error.requestNotSent ||
+            /^(?:CONTROLLER_TIMEOUT|CONTROLLER_CONNECTION_FAILED|HTTP_5\d\d)$/.test(error.code || ""));
     }
 
-    function sendAndConfirmOriginalReceipt(request) {
+    function sendReceipt(request, transport) {
+        var options = { method: "POST", body: request };
+        var pending = transport
+            ? transport(preferredBaseUrl, "/receipts", options)
+            : api("/receipts", options);
+        return pending.then(function (result) {
+            if (!confirmsPrinted(result, request)) throw unconfirmedReceipt(result);
+            return result;
+        });
+    }
+
+    function sendOriginalReceipt(request) {
         return new Promise(function (resolve, reject) {
             var settled = false;
+            var retryAllowed = false;
+            var sawJob = false;
             var lastError;
             var lookupTimer;
-            var deadline = setTimeout(function () {
-                var error = new Error("仍未收到收據完成紀錄。若已出紙，請先領取並請員工核對原單。");
+            var deadlineTimer = setTimeout(function () {
+                var error = new Error(lastError && lastError.message ||
+                    "控制器尚未確認原單列印結果，請員工查詢原單。");
                 error.code = "RECEIPT_CONFIRM_TIMEOUT";
                 error.receipt = lastError && lastError.receipt;
                 finish(error);
-            }, ORIGINAL_RECEIPT_CONFIRM_MS);
+            }, ORIGINAL_CONFIRM_TIMEOUT_MS);
 
             function finish(error, result) {
                 if (settled) return;
                 settled = true;
                 clearTimeout(lookupTimer);
-                clearTimeout(deadline);
+                clearTimeout(deadlineTimer);
                 if (error) reject(error);
                 else resolve(result);
             }
 
+            function send(isRetry) {
+                var alternative = typeof XMLHttpRequest !== "undefined" && typeof fetch === "function"
+                    ? fetchRequest
+                    : function (base, path, options) {
+                        var alternateBase = base === BASE_URLS[0] ? BASE_URLS[1] : BASE_URLS[0];
+                        return requestAt(alternateBase, path, options);
+                    };
+                recordOriginalAttempt(request, isRetry ? "以同一原單編號重新送印" : "正在向控制器送印");
+                sendReceipt(request, isRetry ? alternative : requestAt).then(function (result) {
+                    finish(null, result);
+                }, function (error) {
+                    if (settled) return;
+                    lastError = error;
+                    if (receiptState(error) === "CLAIMED" || error.code === "RECEIPT_ALREADY_CLAIMED") {
+                        sawJob = true;
+                    } else if (canRetryDelivery(error)) {
+                        retryAllowed = !isRetry;
+                    } else {
+                        finish(error);
+                    }
+                });
+            }
+
             function scheduleLookup() {
-                if (!settled) lookupTimer = setTimeout(check, RECEIPT_LATE_LOOKUP_INTERVAL_MS);
+                if (!settled) lookupTimer = setTimeout(check, ORIGINAL_LOOKUP_INTERVAL_MS);
             }
 
             function check() {
                 if (settled) return;
                 lookupReceipt(request.jobId, request.orderNo).then(function (result) {
                     if (settled) return;
+                    sawJob = true;
                     if (confirmsPrinted(result, request)) {
                         finish(null, result);
                         return;
                     }
-                    var error = unconfirmedReceipt(result);
-                    if (receiptStillPending(error)) {
-                        lastError = error;
-                        scheduleLookup();
-                        return;
-                    }
-                    finish(error);
+                    lastError = unconfirmedReceipt(result);
+                    if (receiptState(lastError) === "CLAIMED") scheduleLookup();
+                    else finish(lastError);
                 }, function (error) {
                     if (settled) return;
-                    lastError = error;
+                    if (error.code === "RECEIPT_NOT_FOUND" && retryAllowed && !sawJob) {
+                        retryAllowed = false;
+                        send(true);
+                    }
                     scheduleLookup();
                 });
             }
 
-            sendReceipt(request, function () { return settled; }).then(function (result) {
-                finish(null, result);
-            }, function (error) {
-                if (settled) return;
-                lastError = error;
-                if (!canStillConfirmReceipt(error) || error.requestNotSent) finish(error);
-                else recordOriginalAttempt(request, "正在核對原單列印紀錄");
-            });
+            send(false);
             scheduleLookup();
         });
     }
 
-    function sendReceipt(request, isSettled) {
-        var options = { method: "POST", body: request };
-        recordOriginalAttempt(request, "正在向控制器送印");
-        return api("/receipts", options).then(function (result) {
-            if (!confirmsPrinted(result, request)) throw unconfirmedReceipt(result);
-            return result;
-        }).catch(function (error) {
-            if (isSettled && isSettled()) throw error;
-            var state = String(error.receipt && error.receipt.state || "").toUpperCase();
-            if (error.requestNotSent && request.mode === "ORIGINAL" && typeof fetch === "function") {
-                recordOriginalAttempt(request, "改用替代連線送印");
-                return fetchRequest(preferredBaseUrl, "/receipts", options).then(function (result) {
-                    if (!confirmsPrinted(result, request)) throw unconfirmedReceipt(result);
-                    return result;
-                });
-            }
-            if (state === "FAILED_BEFORE_WRITE" || state === "UNCERTAIN" ||
-                error.requestNotSent || /^(?:INVALID_RECEIPT|PAIRING_REQUIRED|HTTP_40[013])$/.test(error.code || "")) {
-                throw error;
-            }
+    function sendManualReceipt(request) {
+        return sendReceipt(request).catch(function (error) {
+            if (!canRetryDelivery(error) && receiptState(error) !== "CLAIMED" &&
+                error.code !== "RECEIPT_ALREADY_CLAIMED") throw error;
             return lookupReceipt(request.jobId, request.orderNo).then(function (result) {
                 if (confirmsPrinted(result, request)) return result;
                 throw unconfirmedReceipt(result);
-            }, function (lookupError) {
-                if ((isSettled && isSettled()) || request.mode !== "ORIGINAL" || typeof XMLHttpRequest === "undefined" ||
-                    typeof fetch !== "function" || lookupError.code !== "RECEIPT_NOT_FOUND" ||
-                    !/^(?:CONTROLLER_TIMEOUT|CONTROLLER_CONNECTION_FAILED)$/.test(error.code || "")) throw error;
-                // Controller 116 durably claims each job ID before writing to ttyS4.
-                // Keep the same ID even if the first request reaches the controller late.
-                recordOriginalAttempt(request, "控制器查無原工作，已改用替代連線");
-                return fetchRequest(preferredBaseUrl, "/receipts", options).then(function (result) {
-                    if (!confirmsPrinted(result, request)) throw unconfirmedReceipt(result);
-                    return result;
-                });
-            });
+            }, function () { throw error; });
         });
     }
 
@@ -515,10 +517,9 @@
         order.receiptPrintStatus = "printing";
         order.receiptPrintLastError = "";
         order.receiptPrintRequestedAt = Date.now();
-        // Query the saved job independently of a delayed or lost POST response.
         var confirmation = request.mode === "ORIGINAL" && !options.test
-            ? sendAndConfirmOriginalReceipt(request)
-            : sendReceipt(request);
+            ? sendOriginalReceipt(request)
+            : sendManualReceipt(request);
         return confirmation.then(function (result) {
             recordOriginalAttempt(request, "控制器已接收並寫入收據機");
             order.receiptPrintStatus = "printed";
@@ -556,7 +557,7 @@
     }
 
     window.MonsterReceiptPrinter = {
-        version: "1.7-fix97-original-receipt-confirmation",
+        version: "1.8-fix98-original-dispatch",
         hasPairing: function () { return /^\d{8}$/.test(pairingKey()); },
         getStatus: getPrinterStatus,
         ensureReady: ensureReady,
