@@ -17,7 +17,7 @@ var activeReceiptPrintToken = 0;
 var activeReceiptOrder = null;
 var RECEIPT_PRINT_SLOW_MS = 6000;
 var RECEIPT_PRINT_WATCHDOG_MS = 30000;
-var ORIGINAL_RECEIPT_PRINT_WATCHDOG_MS = 240000;
+var ORIGINAL_RECEIPT_PRINT_WATCHDOG_MS = 65000;
 // FIX50: keep an independent completion watchdog. showPage() may clear the
 // visible countdown interval, but it must never strand a paid customer here.
 var completedReceiptHomeTimer = null;
@@ -361,7 +361,7 @@ function startPrintAnimation() {
             if (receiptPrintAssist) receiptPrintAssist.hidden = false;
             completion = receiptPrintWithWatchdog(targetOrder, { reprint: targetIsReprint }, function () {
                 if (token !== activeReceiptPrintToken) return;
-                printStatus.textContent = "單據列印中，確認較慢。若已出紙，請先領取單據";
+                printStatus.textContent = "正在確認列印結果。若已出紙，請先領取單據";
             }, function () {
                 if (token !== activeReceiptPrintToken) return;
                 printStatus.textContent = "已付款，正在確認收據結果";
