@@ -1506,8 +1506,17 @@
             window.isReceiptPrintInProgress(transaction.order.orderNo, transaction.authorization.authorizationId));
     }
 
+    function showPendingCheckout() {
+        if (!active || active.state === "COMPLETED" || !hasAcceptedCashEvidence(active)) return;
+        if (managerRecoveryRequested || isPrintingReceiptFor(active)) return;
+        nativeRecoveryPresented = null;
+        showRecoveryBlocked(new Error("上一筆交易已有收款，請核對原訂單、找零與收據"));
+        recoverWhenBridgeReady();
+    }
+
     window.MonsterCashBridge = {
         startCashPayment: startCashPayment,
+        showPendingCheckout: showPendingCheckout,
         hasAcceptedPayment: function () {
             return hasAcceptedCashEvidence(active);
         },

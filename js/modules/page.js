@@ -222,6 +222,10 @@ function showHomeStartStatus(message) {
 function notifyCheckoutStartBlocked() {
     showHomeStartStatus("上一筆交易仍在確認中，請由員工先核對原訂單。");
     notifyNativeStartBlocked("checkout");
+    var cashBridge = window.MonsterCashBridge;
+    if (cashBridge && typeof cashBridge.showPendingCheckout === "function") {
+        setTimeout(function () { cashBridge.showPendingCheckout(); }, 0);
+    }
 }
 
 function refreshCatalogAfterTicketEntry(requestId, source) {
