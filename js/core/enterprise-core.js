@@ -5,7 +5,10 @@
 
     var VERSION = "7.8.3.3";
     // Preserved regression marker: var BUILD = "FIX24"
-    var BUILD = "FIX96";
+    var pageVersion = document.querySelector
+        ? document.querySelector('meta[name="monster-app-version"]') : null;
+    var pageBuild = /\bFIX[0-9]+[A-Z]*\b/.exec(pageVersion ? pageVersion.getAttribute("content") : "");
+    var BUILD = pageBuild ? pageBuild[0] : "FIX99";
     var listeners = {};
     var logs = [];
     var MAX_LOGS = 300;
@@ -101,7 +104,7 @@
             badge.style.cssText = "position:fixed;right:10px;bottom:10px;z-index:99999;border:0;border-radius:999px;padding:7px 10px;background:rgba(24,35,52,.88);color:#fff;font:12px/1.2 sans-serif;box-shadow:0 4px 16px rgba(0,0,0,.18);opacity:.86;";
             badge.onclick = function () {
                 var info = health();
-                window.alert("小怪獸售票機 V" + info.version + "\n網路：" + (info.online ? "正常" : "離線") + "\nFirebase：" + info.firebase + "\n登入：" + (info.user ? info.user.name + "（" + info.user.role + "）" : "未登入"));
+                window.alert("小怪獸售票機 V" + info.version + " " + info.build + "\n網路：" + (info.online ? "正常" : "離線") + "\nFirebase：" + info.firebase + "\n登入：" + (info.user ? info.user.name + "（" + info.user.role + "）" : "未登入"));
             };
             document.body.appendChild(badge);
         }

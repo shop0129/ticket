@@ -1,4 +1,4 @@
-// 小怪獸售票機 V7.8.3.3 FIX98 Automatic Receipt Dispatch
+// 小怪獸售票機 V7.8.3.3 FIX99 Checkout Asset Version
 // Preserved FIX39 cache marker: fix39-linepay-device-identity
 // Preserved FIX38 cache marker: fix38-staff-dashboard-date
 // Preserved FIX37 cache marker: fix37-taipei-business-day
@@ -30,7 +30,7 @@ var CACHE_PREFIX = "monster-ticket-pwa-";
 // Preserved regression markers: 7833-fix47b-firebase-region-callable-20261022-1 / 7833-fix47d-direct-prepaid-fallback-20261023-1
 // Preserved FIX47E cache marker: 7833-fix47e-receipt-pair-recovery-20261023-1
 // Preserved test marker: fix47f-sticky-printer-recovery
-var CACHE_NAME = CACHE_PREFIX + "7833-fix98-automatic-receipt-dispatch-1";
+var CACHE_NAME = CACHE_PREFIX + "7833-fix99-checkout-asset-version-1";
 var OFFLINE_PAGE = "./offline.html";
 var CORE_ASSETS = [
     "./index.html",
@@ -158,9 +158,18 @@ var CORE_ASSETS = [
 ];
 
 var INSTALL_BATCH_SIZE = 4;
+var CHECKOUT_ASSET_VERSION = "fix99";
+var CHECKOUT_ASSETS = [
+    "./js/core/enterprise-core.js",
+    "./js/modules/payment.js",
+    "./js/modules/print.js",
+    "./js/hardware/receipt-printer.js"
+];
 
 function cacheCoreAsset(cache, asset) {
-    return cache.add(new Request(asset, { cache: "reload" })).catch(function (error) {
+    var url = CHECKOUT_ASSETS.indexOf(asset) >= 0
+        ? asset + "?v=" + CHECKOUT_ASSET_VERSION : asset;
+    return cache.add(new Request(url, { cache: "reload" })).catch(function (error) {
         console.warn("[MonsterPWA] 快取失敗", asset, error);
         return null;
     });
@@ -252,15 +261,16 @@ function networkFirstNavigation(request) {
     });
 }
 
-function networkFirstCodeAsset(request) {
+function networkFirstCodeAsset(request, exactVersion) {
+    var networkRequest = exactVersion ? new Request(request, { cache: "reload" }) : request;
     return caches.open(CACHE_NAME).then(function (cache) {
-        return fetchWithTimeout(request, 3500).then(function (response) {
+        return fetchWithTimeout(networkRequest, 3500).then(function (response) {
             if (response && response.ok && response.type === "basic") {
                 cache.put(request, response.clone()).catch(function () {});
             }
             return response;
         }).catch(function () {
-            return cache.match(request, { ignoreSearch: true }).then(function (cached) {
+            return cache.match(request, { ignoreSearch: !exactVersion }).then(function (cached) {
                 return cached || Response.error();
             });
         });
@@ -318,7 +328,10 @@ self.addEventListener("fetch", function (event) {
 
     // 程式與樣式連線時優先抓最新版，避免部署後仍執行舊同步邏輯。
     if (isCodeAsset(url)) {
-        event.respondWith(networkFirstCodeAsset(request));
+        var exactVersion = CHECKOUT_ASSETS.some(function (asset) {
+            return new URL(asset, self.registration.scope).pathname === url.pathname;
+        });
+        event.respondWith(networkFirstCodeAsset(request, exactVersion));
         return;
     }
 
