@@ -29,6 +29,7 @@
     var bootRecoveryRetryTimer = null;
     var bootRecoveryRetryAttempt = 0;
     var issueConfirmation = null;
+    var checkingOriginalReceipt = null;
     var managerRecoveryRequested = false;
     var managerRecoveryBusy = false;
     var nativeRecoveryPresented = null;
@@ -906,10 +907,58 @@
         });
     }
 
+    function showCashIssueRecovery(transaction) {
+        transaction.state = "RECOVERY_REQUIRED";
+        saveActive();
+        showRecoveryBlocked(new Error("上一筆已付款，但尚未確認出票。請店長先核對紙本收據和售票紀錄"));
+    }
+
+    function confirmOriginalReceiptOnRecovery(transaction, order, payload) {
+        var printer = window.MonsterReceiptPrinter;
+        var authorizationId = transaction.authorization.authorizationId;
+        if (managerRecoveryRequested || !printer || typeof printer.getOriginalJob !== "function" ||
+            order.status === "cancel" || order.deleted || Number(order.amount) <= 0 ||
+            Number(order.amount) !== Number(payload.amountNtd) ||
+            !(Number(payload.paidNtd) >= Number(order.amount))) return false;
+
+        checkingOriginalReceipt = transaction;
+        Promise.resolve().then(function () {
+            return printer.getOriginalJob(order);
+        }).then(function (receipt) {
+            if (checkingOriginalReceipt === transaction) checkingOriginalReceipt = null;
+            if (active !== transaction || managerRecoveryRequested || issueConfirmation === transaction) return;
+            var currentOrder = findRecoveryOrder(transaction);
+            if (!receipt || receipt.mode !== "ORIGINAL" || receipt.state !== "PRINTED" ||
+                receipt.jobId !== "AUTH:" + authorizationId || receipt.orderNo !== order.orderNo ||
+                !(Number(receipt.bytesWritten) > 0) || !(Number(receipt.finishedAt) > 0) ||
+                !currentOrder || currentOrder.deleted || currentOrder.status === "cancel" ||
+                currentOrder.printAuthorizationId !== authorizationId ||
+                Number(currentOrder.amount) !== Number(payload.amountNtd)) {
+                showCashIssueRecovery(transaction);
+                return;
+            }
+
+            currentOrder.receiptPrintOriginalJobId = receipt.jobId;
+            currentOrder.receiptPrintJobId = receipt.jobId;
+            currentOrder.receiptPrintStatus = "printed";
+            currentOrder.receiptPrintedAt = Number(receipt.finishedAt);
+            currentOrder.receiptPrintBytes = Number(receipt.bytesWritten);
+            currentOrder.receiptPrintLastError = "";
+            // The existing acknowledgement persists this record with the paid order.
+            acknowledgeIssued();
+        }, function () {
+            if (checkingOriginalReceipt === transaction) checkingOriginalReceipt = null;
+            if (active === transaction && !managerRecoveryRequested && !issueConfirmation) {
+                showCashIssueRecovery(transaction);
+            }
+        });
+        return true;
+    }
+
     function handleAuthorization(payload) {
         stopPolling();
         var authorizationId = String(payload.authorizationId || "");
-        if (!authorizationId || !active || issueConfirmation === active) return;
+        if (!authorizationId || !active || issueConfirmation === active || checkingOriginalReceipt === active) return;
         var savedOrder = salesHistory.find(function (order) {
             return order && order.orderNo === active.order.orderNo;
         });
@@ -943,10 +992,9 @@
             acknowledgeIssued();
             return;
         }
+        if (savedOrder && confirmOriginalReceiptOnRecovery(active, savedOrder, payload)) return;
         if (savedOrder || previouslyStarted) {
-            active.state = "RECOVERY_REQUIRED";
-            saveActive();
-            showRecoveryBlocked(new Error("上一筆已付款，但尚未確認出票。請店長先核對紙本收據和售票紀錄"));
+            showCashIssueRecovery(active);
             return;
         }
         try {
@@ -1456,7 +1504,8 @@
             setLocked(false);
             return false;
         }
-        if (active && (issueConfirmation === active || isPrintingReceiptFor(active))) return true;
+        if (active && (issueConfirmation === active || checkingOriginalReceipt === active ||
+            isPrintingReceiptFor(active))) return true;
         if (
             bootHomeReleasePending &&
             active &&

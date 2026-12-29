@@ -1,4 +1,4 @@
-// 小怪獸售票機 V7.8.3.3 FIX99 Checkout Asset Version
+// 小怪獸售票機 V7.8.3.3 FIX100 Confirm Original Receipt After Recovery
 // Preserved FIX39 cache marker: fix39-linepay-device-identity
 // Preserved FIX38 cache marker: fix38-staff-dashboard-date
 // Preserved FIX37 cache marker: fix37-taipei-business-day
@@ -30,7 +30,7 @@ var CACHE_PREFIX = "monster-ticket-pwa-";
 // Preserved regression markers: 7833-fix47b-firebase-region-callable-20261022-1 / 7833-fix47d-direct-prepaid-fallback-20261023-1
 // Preserved FIX47E cache marker: 7833-fix47e-receipt-pair-recovery-20261023-1
 // Preserved test marker: fix47f-sticky-printer-recovery
-var CACHE_NAME = CACHE_PREFIX + "7833-fix99-checkout-asset-version-1";
+var CACHE_NAME = CACHE_PREFIX + "7833-fix100-cash-original-receipt-recovery-1";
 var OFFLINE_PAGE = "./offline.html";
 var CORE_ASSETS = [
     "./index.html",
@@ -158,12 +158,13 @@ var CORE_ASSETS = [
 ];
 
 var INSTALL_BATCH_SIZE = 4;
-var CHECKOUT_ASSET_VERSION = "fix99";
+var CHECKOUT_ASSET_VERSION = "fix100";
 var CHECKOUT_ASSETS = [
     "./js/core/enterprise-core.js",
     "./js/modules/payment.js",
     "./js/modules/print.js",
-    "./js/hardware/receipt-printer.js"
+    "./js/hardware/receipt-printer.js",
+    "./js/hardware/cash-bridge.js"
 ];
 
 function cacheCoreAsset(cache, asset) {
