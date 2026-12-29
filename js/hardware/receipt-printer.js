@@ -11,6 +11,8 @@
     var API_TIMEOUT_MS = 7000;
     var RECEIPT_RESPONSE_TIMEOUT_MS = 11000;
     var RECEIPT_LOOKUP_TIMEOUT_MS = 3000;
+    var RECEIPT_LATE_LOOKUP_MS = 220000;
+    var RECEIPT_LATE_LOOKUP_INTERVAL_MS = 5000;
     var ORIGINAL_RECEIPT_ATTEMPT_KEY = "monsterLastOriginalReceiptAttemptV1";
     var preferredBaseUrl = BASE_URLS[0];
 
@@ -384,6 +386,28 @@
         } catch (ignore) {}
     }
 
+    function receiptStillPending(error) {
+        return String(error && error.receipt && error.receipt.state || "").toUpperCase() === "CLAIMED";
+    }
+
+    function waitForClaimedReceipt(request, deadline, lastError) {
+        if (Date.now() + RECEIPT_LATE_LOOKUP_INTERVAL_MS >= deadline) return Promise.reject(lastError);
+        return new Promise(function (resolve) {
+            setTimeout(resolve, RECEIPT_LATE_LOOKUP_INTERVAL_MS);
+        }).then(function () {
+            if (Date.now() >= deadline) throw lastError;
+            return lookupReceipt(request.jobId, request.orderNo).then(function (result) {
+                if (confirmsPrinted(result, request)) return result;
+                var error = unconfirmedReceipt(result);
+                if (!receiptStillPending(error)) throw error;
+                return waitForClaimedReceipt(request, deadline, error);
+            }, function (error) {
+                if (!/^(?:CONTROLLER_(?:TIMEOUT|CONNECTION_FAILED)|HTTP_5\d\d)$/.test(error.code || "")) throw error;
+                return waitForClaimedReceipt(request, deadline, lastError);
+            });
+        });
+    }
+
     function sendReceipt(request) {
         var options = { method: "POST", body: request };
         recordOriginalAttempt(request, "正在向控制器送印");
@@ -443,7 +467,12 @@
         order.receiptPrintLastError = "";
         order.receiptPrintRequestedAt = Date.now();
         // The paid order is already saved. The controller persists the stable job ID before I/O.
-        return sendReceipt(request).then(function (result) {
+        var deadline = order.receiptPrintRequestedAt + RECEIPT_LATE_LOOKUP_MS;
+        return sendReceipt(request).catch(function (error) {
+            if (request.mode !== "ORIGINAL" || options.test || !receiptStillPending(error)) throw error;
+            recordOriginalAttempt(request, "控制器已接單，繼續查詢出單結果");
+            return waitForClaimedReceipt(request, deadline, error);
+        }).then(function (result) {
             recordOriginalAttempt(request, "控制器已接收並寫入收據機");
             order.receiptPrintStatus = "printed";
             order.receiptPrintedAt = Number(result.finishedAt || Date.now());

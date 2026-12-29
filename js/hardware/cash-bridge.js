@@ -1078,7 +1078,7 @@
         var order = findRecoveryOrder(transaction);
         var printer = window.MonsterReceiptPrinter;
         var status = document.getElementById("cashRecoveryStatus");
-        if (!order || !printer || isPrintingReceiptFor(transaction)) {
+        if (!order || !printer || (reprint && isPrintingReceiptFor(transaction))) {
             status.textContent = "請等待送印結束，並確認本機有原訂單與收據機連線。";
             return;
         }
@@ -1131,10 +1131,6 @@
         var order = findRecoveryOrder(transaction);
         var status = document.getElementById("cashRecoveryStatus");
         var button = document.getElementById("cashRecoveryConfirm");
-        if (isPrintingReceiptFor(transaction)) {
-            status.textContent = "原單仍在等待列印結果，請稍候再核對。";
-            return;
-        }
         if (!document.getElementById("cashRecoveryPaperChecked").checked) {
             status.textContent = "請先核對紙本收據，並確認這筆票券已交付。";
             return;

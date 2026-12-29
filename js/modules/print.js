@@ -17,6 +17,7 @@ var activeReceiptPrintToken = 0;
 var activeReceiptOrder = null;
 var RECEIPT_PRINT_SLOW_MS = 6000;
 var RECEIPT_PRINT_WATCHDOG_MS = 30000;
+var ORIGINAL_RECEIPT_PRINT_WATCHDOG_MS = 240000;
 // FIX50: keep an independent completion watchdog. showPage() may clear the
 // visible countdown interval, but it must never strand a paid customer here.
 var completedReceiptHomeTimer = null;
@@ -116,6 +117,9 @@ function resetPrintDisplay() {
 }
 function finishPrintAnimation(order, physicalPrinted) {
     if (receiptPrintAssist) receiptPrintAssist.hidden = true;
+    var recovery = document.getElementById("receiptPrintRecovery");
+    if (recovery) recovery.classList.remove("show");
+    printStatus.classList.remove("print-warning");
     printStatus.textContent =
         physicalPrinted ? "單據列印完成，請領取單據" : "訂單已完成";
     successTip.textContent = "歡迎來到小怪獸放電所，祝您玩得開心！";
@@ -260,24 +264,27 @@ function finishCompletedOrderAndReturn() {
     return true;
 }
 
-function receiptPrintWithWatchdog(order, options, onSlow) {
+function receiptPrintWithWatchdog(order, options, onSlow, onDelayed) {
     var settled = false;
     return new Promise(function (resolve, reject) {
         var slowTimer = setTimeout(onSlow, RECEIPT_PRINT_SLOW_MS);
+        var delayedTimer = options.reprint ? null : setTimeout(onDelayed, RECEIPT_PRINT_WATCHDOG_MS);
         var timer = setTimeout(function () {
             var error;
             if (settled) return;
             settled = true;
             clearTimeout(slowTimer);
+            clearTimeout(delayedTimer);
             error = new Error("等待收據機回覆已逾時。請先核對原訂單與出紙口，再決定是否補印。");
             error.code = "RECEIPT_CONFIRM_TIMEOUT";
             reject(error);
-        }, RECEIPT_PRINT_WATCHDOG_MS);
+        }, options.reprint ? RECEIPT_PRINT_WATCHDOG_MS : ORIGINAL_RECEIPT_PRINT_WATCHDOG_MS);
         var request;
         try { request = MonsterReceiptPrinter.printOrder(order, options); }
         catch (error) {
             clearTimeout(timer);
             clearTimeout(slowTimer);
+            clearTimeout(delayedTimer);
             reject(error);
             return;
         }
@@ -286,12 +293,14 @@ function receiptPrintWithWatchdog(order, options, onSlow) {
             settled = true;
             clearTimeout(timer);
             clearTimeout(slowTimer);
+            clearTimeout(delayedTimer);
             resolve(result);
         }, function (error) {
             if (settled) return;
             settled = true;
             clearTimeout(timer);
             clearTimeout(slowTimer);
+            clearTimeout(delayedTimer);
             reject(error);
         });
     });
@@ -353,6 +362,10 @@ function startPrintAnimation() {
             completion = receiptPrintWithWatchdog(targetOrder, { reprint: targetIsReprint }, function () {
                 if (token !== activeReceiptPrintToken) return;
                 printStatus.textContent = "單據列印中，確認較慢。若已出紙，請先領取單據";
+            }, function () {
+                if (token !== activeReceiptPrintToken) return;
+                printStatus.textContent = "已付款，正在確認收據結果";
+                successTip.textContent = "若單據已出紙，可先領取。請勿再次付款或補印。";
             }).then(function (result) {
                 if (token === activeReceiptPrintToken) finishPrintAnimation(targetOrder, true);
                 return result;

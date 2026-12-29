@@ -311,6 +311,11 @@ function openOrderDetail(index) {
                 receiptDetails.textContent = result.state === "PRINTED"
                     ? "控制器已將原單送往收據機，請核對實際是否出紙。"
                     : "原單列印狀態：" + (result.message || "尚未確認出紙。請先核對出紙口。");
+                var claimedAt = Number(result.claimedAt);
+                var finishedAt = Number(result.finishedAt);
+                if (claimedAt > 0 && finishedAt >= claimedAt) {
+                    receiptDetails.textContent += " 控制器處理時間約 " + Math.round((finishedAt - claimedAt) / 1000) + " 秒。";
+                }
             }).catch(function (error) {
                 if (lookupButton.onclick !== lookup) return;
                 receiptDetails.textContent = error.code === "RECEIPT_NOT_FOUND" && Number(order.receiptReprintCount) > 0
