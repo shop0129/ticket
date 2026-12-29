@@ -832,16 +832,15 @@
             if (payload.status === "RECONCILIATION_REQUIRED") {
                 stopPolling();
                 active.state = "RECONCILIATION_REQUIRED";
-                active.lastPaidNtd = Number(payload.paidNtd || 0);
-                active.updatedAt = Date.now();
+                active.reconciliationMessage = payload.message || "已收現金但交易未完成，請先核對實際找零。";
                 saveActive();
                 setOverlay({
-                    title: "需要員工人工處理",
+                    title: "現金交易需店長核對",
                     amount: payload.amountNtd,
                     paid: payload.paidNtd,
                     remaining: payload.remainingNtd,
                     orderNo: orderNo,
-                    message: payload.message || "已收現金但交易未完成，系統已禁止出票。",
+                    message: active.reconciliationMessage,
                     manage: true
                 });
                 if (window.MonsterCashOperations) MonsterCashOperations.refresh();
@@ -986,7 +985,8 @@
                 matching.hardwareIssuedAt = Date.now();
                 if (manual) matching.hardwareManualIssuedAt = matching.hardwareIssuedAt;
                 matching.updatedAt = Date.now();
-                saveSalesHistory();
+                try { saveSalesHistory(); }
+                catch (error) { console.error("[MonsterCashBridge] issued order update failed:", orderNo, error); }
             }
             finishLocalTransaction();
             if (window.MonsterCashOperations) MonsterCashOperations.refresh();
@@ -1028,14 +1028,24 @@
         if (!managerRecoveryRequested || !managerAuthorized()) return false;
         var order = findRecoveryOrder(active);
         var check = document.getElementById("cashRecoveryPaperChecked");
+        var reconciliation = active && active.state === "RECONCILIATION_REQUIRED";
+        var confirm = document.getElementById("cashRecoveryConfirm");
         check.checked = false;
         document.getElementById("cashRecoveryOrder").textContent = active
             ? "單號 " + active.order.orderNo + "，現金已投入 NT$" + Number(active.lastPaidNtd || 0)
             : "上一筆交易已處理完成";
-        document.getElementById("cashRecoveryConfirm").disabled = !order || managerRecoveryBusy;
+        var paperCheck = document.getElementById("cashRecoveryPaperLabel");
+        if (paperCheck) paperCheck.hidden = !!reconciliation;
+        confirm.hidden = !!reconciliation;
+        confirm.disabled = !!reconciliation || !order || managerRecoveryBusy;
         document.getElementById("cashRecoveryStatus").textContent = active
             ? (order ? "已找到原訂單。請先核對紙本收據上的單號及金額，確認票券已交付。" : "本機尚無原訂單。請查核售票紀錄，保留交易待對帳。")
             : "可返回首頁繼續售票。";
+        if (reconciliation) {
+            document.getElementById("cashRecoveryStatus").textContent =
+                (active.reconciliationMessage || "控制器回報這筆現金交易待對帳。") +
+                " 請依單號核對顧客實際收到的找零與票券，再於控制器處理這筆交易。";
+        }
         showPage("cashRecoveryPage");
         return true;
     }
@@ -1052,6 +1062,7 @@
 
     function confirmManagerRecovery() {
         if (!managerAuthorized() || !managerRecoveryRequested || managerRecoveryBusy) return;
+        if (active && active.state === "RECONCILIATION_REQUIRED") return;
         var transaction = active;
         var order = findRecoveryOrder(transaction);
         var status = document.getElementById("cashRecoveryStatus");

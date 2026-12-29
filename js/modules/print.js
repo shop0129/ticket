@@ -1,4 +1,4 @@
-// 小怪獸售票機 V7.8.3.3 FIX80 | receipt dispatch and completion
+// 小怪獸售票機 V7.8.3.3 FIX88 | receipt status
 // =========================================
 // 小怪獸售票機 V5.6.3
 // 列印模組
@@ -7,32 +7,19 @@
 // 成功頁 DOM
 // =========================================
 var successItemsBox = document.getElementById("successItems");
-var progressFill = document.getElementById("progressFill");
-var progressText = document.getElementById("progressText");
-var progressTextValue = document.getElementById("progressTextValue");
 var printStatus = document.getElementById("printStatus");
 var receiptReturnCountdown = document.getElementById("receiptReturnCountdown");
 var receiptPrintAssist = document.getElementById("receiptPrintAssist");
 var receiptPrintOrder = document.getElementById("receiptPrintOrder");
 var successTitle = document.querySelector(".success-title");
 var successItemsArea = document.querySelector(".success-items");
-var activeReceiptProgressTimer = null;
-var activeReceiptProgressFrame = null;
 var activeReceiptPrintToken = 0;
-var RECEIPT_PROGRESS_LIMIT = 94;
-var RECEIPT_PROGRESS_RAMP_MS = 3600;
 var RECEIPT_PRINT_SLOW_MS = 6000;
 var RECEIPT_PRINT_WATCHDOG_MS = 30000;
 // FIX50: keep an independent completion watchdog. showPage() may clear the
 // visible countdown interval, but it must never strand a paid customer here.
 var completedReceiptHomeTimer = null;
 
-function setReceiptProgressText(value) {
-    var text = String(value);
-    if (progressTextValue) progressTextValue.textContent = text;
-    else progressText.textContent = text;
-    progressText.setAttribute("aria-label", text);
-}
 // =========================================
 // 成功頁領取項目
 // =========================================
@@ -101,7 +88,8 @@ function updateSuccessItems() {
     }
     var receiptPreview = "";
     if (window.MonsterTicketValidation) {
-        receiptPreview = MonsterTicketValidation.receiptHtml(currentPrintOrder);
+        try { receiptPreview = MonsterTicketValidation.receiptHtml(currentPrintOrder); }
+        catch (error) { console.warn("[MonsterPrint] receipt preview failed:", error); }
     }
     successItemsBox.innerHTML =
         "<div class=\"success-items-content\">\n        ".concat(html, "\n    </div>") + receiptPreview;
@@ -113,165 +101,23 @@ function resetPrintDisplay() {
     clearInterval(countdownTimer);
     clearTimeout(completedReceiptHomeTimer);
     completedReceiptHomeTimer = null;
-    clearInterval(activeReceiptProgressTimer);
-    activeReceiptProgressTimer = null;
-    if (activeReceiptProgressFrame !== null) {
-        if (window.cancelAnimationFrame) {
-            window.cancelAnimationFrame(activeReceiptProgressFrame);
-        } else {
-            clearTimeout(activeReceiptProgressFrame);
-        }
-        activeReceiptProgressFrame = null;
-    }
     countdownNumber.innerHTML = "";
     if (receiptReturnCountdown) receiptReturnCountdown.hidden = true;
     if (receiptPrintAssist) receiptPrintAssist.hidden = true;
-    printStatus.textContent = "正在準備列印收據…";
+    printStatus.textContent = "單據列印中";
+    successTip.textContent = "";
     printStatus.classList.remove("print-finish");
     printStatus.classList.remove("print-warning");
-    progressFill.style.width = "0%";
-    progressFill.style.transition = "none";
-    progressFill.style.animation = "none";
-    progressFill.style.webkitAnimation = "none";
-    progressFill.style.transform = "scaleX(1)";
-    progressFill.style.webkitTransform = "scaleX(1)";
-    progressFill.classList.remove("receipt-progress-running");
-    progressText.classList.remove("receipt-progress-text-running");
-    progressFill.style.borderRadius = "";
-    progressFill.style.background =
-        "linear-gradient(90deg,#FFD54F,#FF9800)";
-    setReceiptProgressText("0%");
     successTitle.style.display = "none";
     successItemsArea.style.display = "none";
     var recovery = document.getElementById("receiptPrintRecovery");
     if (recovery) recovery.classList.remove("show");
 }
-// =========================================
-// 更新列印提示文字
-// =========================================
-function updatePrintMessage(percent) {
-    if (percent < 30) {
-        successTip.innerHTML =
-            "👾 小怪獸正在準備您的票券...";
-    }
-    else if (percent < 90) {
-        successTip.innerHTML =
-            "🖨️ 正在列印票券...";
-    }
-    else if (percent < 100) {
-        successTip.innerHTML =
-            "✨ 即將完成...";
-    }
-}
-// =========================================
-// 實體收據進度
-// =========================================
-function calculateReceiptProgress(elapsedMs) {
-    var elapsed = Math.max(0, Number(elapsedMs || 0));
-    var ratio = Math.min(1, elapsed / RECEIPT_PROGRESS_RAMP_MS);
-    // 收據機通常約 1 秒完成。使用快速漸進曲線先追上實體列印，
-    // 但在控制器回覆 PRINTED 前最多只顯示 94%，避免誤報完成。
-    var eased = 1 - Math.pow(1 - ratio, 3);
-    return Math.min(
-        RECEIPT_PROGRESS_LIMIT,
-        Math.round(RECEIPT_PROGRESS_LIMIT * eased)
-    );
-}
-function renderReceiptProgress(percent) {
-    var value = Math.max(0, Math.min(RECEIPT_PROGRESS_LIMIT, Number(percent || 0)));
-    progressFill.style.width = value + "%";
-    setReceiptProgressText(value + "%");
-    updatePrintMessage(value);
-}
-
-function scheduleReceiptProgressFrame(callback) {
-    if (window.requestAnimationFrame) {
-        return window.requestAnimationFrame(callback);
-    }
-    return setTimeout(callback, 16);
-}
-
-function stopReceiptProgressFrame() {
-    if (activeReceiptProgressFrame === null) return;
-    if (window.cancelAnimationFrame) {
-        window.cancelAnimationFrame(activeReceiptProgressFrame);
-    } else {
-        clearTimeout(activeReceiptProgressFrame);
-    }
-    activeReceiptProgressFrame = null;
-}
-
-// 進度條用 CSS transition 保證平順移動；百分比文字用 animation frame 更新。
-// 即使 Android WebView 將一般計時器降頻，也不會再只看到 0% 直接跳 94%。
-function startSmoothReceiptProgress(startedAt, token) {
-    var forcedLayout;
-    stopReceiptProgressFrame();
-    renderReceiptProgress(0);
-    clearInterval(activeReceiptProgressTimer);
-    activeReceiptProgressTimer = null;
-    progressFill.classList.remove("receipt-progress-running");
-    progressText.classList.remove("receipt-progress-text-running");
-    progressFill.style.animation = "";
-    progressFill.style.webkitAnimation = "";
-    progressFill.style.transform = "";
-    progressFill.style.webkitTransform = "";
-    forcedLayout = progressFill.offsetWidth;
-    if (forcedLayout < 0) progressFill.style.opacity = "1";
-    progressFill.style.transition = "none";
-    progressFill.classList.add("receipt-progress-running");
-    progressText.classList.add("receipt-progress-text-running");
-
-    // 舊版 Android WebView 偶爾不執行 requestAnimationFrame；
-    // interval 與 CSS 合成層動畫並行，任一可用就會有連續可見進度。
-    activeReceiptProgressTimer = setInterval(function () {
-        if (token !== activeReceiptPrintToken) return;
-        var value = calculateReceiptProgress(Date.now() - startedAt);
-        setReceiptProgressText(value + "%");
-        if (value >= RECEIPT_PROGRESS_LIMIT) {
-            clearInterval(activeReceiptProgressTimer);
-            activeReceiptProgressTimer = null;
-        }
-    }, 120);
-
-    function tick() {
-        var value;
-        if (token !== activeReceiptPrintToken) {
-            activeReceiptProgressFrame = null;
-            return;
-        }
-        value = calculateReceiptProgress(Date.now() - startedAt);
-        setReceiptProgressText(value + "%");
-        updatePrintMessage(value);
-        if (value < RECEIPT_PROGRESS_LIMIT) {
-            activeReceiptProgressFrame = scheduleReceiptProgressFrame(tick);
-        } else {
-            activeReceiptProgressFrame = null;
-        }
-    }
-    activeReceiptProgressFrame = scheduleReceiptProgressFrame(tick);
-}
-
-// =========================================
-// 完成列印
-// =========================================
 function finishPrintAnimation(order, physicalPrinted) {
     if (receiptPrintAssist) receiptPrintAssist.hidden = true;
-    clearInterval(activeReceiptProgressTimer);
-    activeReceiptProgressTimer = null;
-    stopReceiptProgressFrame();
-    progressFill.classList.remove("receipt-progress-running");
-    progressText.classList.remove("receipt-progress-text-running");
-    progressFill.style.animation = "none";
-    progressFill.style.webkitAnimation = "none";
-    progressFill.style.transform = "scaleX(1)";
-    progressFill.style.webkitTransform = "scaleX(1)";
-    progressFill.style.width = "100%";
-    progressFill.style.borderRadius = "40px";
-    setReceiptProgressText("100%");
-    printStatus.innerHTML =
-        physicalPrinted ? "✅ 收據已列印完成" : "✅ 訂單已完成";
-    successTip.innerHTML =
-        "🎉 歡迎來到小怪獸放電所，祝您玩得開心！";
+    printStatus.textContent =
+        physicalPrinted ? "單據列印完成，請領取單據" : "訂單已完成";
+    successTip.textContent = "歡迎來到小怪獸放電所，祝您玩得開心！";
     printStatus.classList.add("print-finish");
     successTitle.style.display = "block";
     successItemsArea.style.display = "block";
@@ -296,19 +142,7 @@ function showReceiptPrintRecovery(error) {
     if (receiptPrintOrder) receiptPrintOrder.textContent =
         currentPrintOrder && currentPrintOrder.orderNo ? "訂單 " + currentPrintOrder.orderNo : "";
     if (receiptPrintAssist) receiptPrintAssist.hidden = false;
-    clearInterval(activeReceiptProgressTimer);
-    activeReceiptProgressTimer = null;
-    stopReceiptProgressFrame();
-    progressFill.classList.remove("receipt-progress-running");
-    progressText.classList.remove("receipt-progress-text-running");
-    progressFill.style.animation = "none";
-    progressFill.style.webkitAnimation = "none";
-    progressFill.style.transform = "scaleX(1)";
-    progressFill.style.webkitTransform = "scaleX(1)";
-    progressFill.style.width = "94%";
-    progressFill.style.background = "#ef5350";
-    setReceiptProgressText("需要處理");
-    printStatus.innerHTML = "⚠️ 收據未確認列印";
+    printStatus.textContent = "單據未確認列印，請員工協助";
     printStatus.classList.add("print-warning");
     successTip.innerHTML = "付款與訂單資料已保留，為避免重複出紙，系統不會自行重印。";
     successTitle.style.display = "block";
@@ -417,7 +251,7 @@ function finishCompletedOrderAndReturn() {
     return true;
 }
 
-function receiptPrintWithWatchdog(order, options, onSlow, onTimeout) {
+function receiptPrintWithWatchdog(order, options, onSlow) {
     var settled = false;
     return new Promise(function (resolve, reject) {
         var slowTimer = setTimeout(onSlow, RECEIPT_PRINT_SLOW_MS);
@@ -429,7 +263,6 @@ function receiptPrintWithWatchdog(order, options, onSlow, onTimeout) {
             error = new Error("等待收據機回覆已逾時。請先核對原訂單與出紙口，再決定是否補印。");
             error.code = "RECEIPT_CONFIRM_TIMEOUT";
             reject(error);
-            onTimeout(error);
         }, RECEIPT_PRINT_WATCHDOG_MS);
         Promise.resolve().then(function () {
             return MonsterReceiptPrinter.printOrder(order, options);
@@ -480,68 +313,37 @@ function startReturnCountdown() {
     }, 250);
 }
 // =========================================
-// 啟動列印動畫
+// 啟動列印
 // =========================================
 function startPrintAnimation() {
     resetPrintDisplay();
     var targetOrder = currentPrintOrder;
     var targetIsReprint = !!isReprint;
     var token = ++activeReceiptPrintToken;
-    var timedOut = false;
-    var hasPhysicalPrinter = window.MonsterReceiptPrinter &&
-        typeof MonsterReceiptPrinter.printOrder === "function" &&
-        MonsterReceiptPrinter.hasPairing();
-
-    startSmoothReceiptProgress(Date.now(), token);
-
-    if (!hasPhysicalPrinter) {
-        if (targetOrder && (targetOrder.printAuthorizationId || targetOrder.linePayTransactionId)) {
-            showReceiptPrintRecovery(new Error("實體收據機尚未連線，請通知員工核對原訂單"));
-            return Promise.resolve(false);
-        }
-        return new Promise(function (resolve) {
-            setTimeout(function () {
-                if (token !== activeReceiptPrintToken) return resolve(false);
-                clearInterval(activeReceiptProgressTimer);
-                activeReceiptProgressTimer = null;
-                finishPrintAnimation(targetOrder, false);
-                resolve(false);
-            }, 1800);
-        });
-    }
 
     if (receiptPrintOrder) receiptPrintOrder.textContent = targetOrder ? "訂單 " + targetOrder.orderNo : "";
-    if (receiptPrintAssist) receiptPrintAssist.hidden = false;
+    return Promise.resolve().then(function () {
+        if (token !== activeReceiptPrintToken) return false;
+        if (!window.MonsterReceiptPrinter ||
+            typeof MonsterReceiptPrinter.printOrder !== "function" ||
+            !MonsterReceiptPrinter.hasPairing()) {
+            if (targetIsReprint || (targetOrder && (targetOrder.printAuthorizationId || targetOrder.linePayTransactionId))) {
+                throw new Error("實體收據機尚未連線，請通知員工核對原訂單");
+            }
+            finishPrintAnimation(targetOrder, false);
+            return false;
+        }
 
-    // 讓結帳先寫完交易狀態，送印不依賴 WebView 計時器或繪製影格。
-    return Promise.resolve()
-        .then(function () {
-            if (token !== activeReceiptPrintToken) return false;
-            printStatus.textContent = "正在等待收據機確認…";
-            return receiptPrintWithWatchdog(targetOrder, { reprint: targetIsReprint }, function () {
-                if (token !== activeReceiptPrintToken) return;
-                stopReceiptProgressFrame();
-                clearInterval(activeReceiptProgressTimer);
-                activeReceiptProgressTimer = null;
-                progressFill.classList.remove("receipt-progress-running");
-                progressText.classList.remove("receipt-progress-text-running");
-                progressFill.style.animation = "none";
-                progressFill.style.webkitAnimation = "none";
-                progressFill.style.width = RECEIPT_PROGRESS_LIMIT + "%";
-                setReceiptProgressText("等待回覆");
-                printStatus.textContent = "收據確認較慢，若已出紙可先取走";
-            }, function (error) {
-                timedOut = true;
-                if (token === activeReceiptPrintToken) showReceiptPrintRecovery(error);
-            });
-        })
-        .then(function (result) {
+        if (receiptPrintAssist) receiptPrintAssist.hidden = false;
+        return receiptPrintWithWatchdog(targetOrder, { reprint: targetIsReprint }, function () {
+            if (token !== activeReceiptPrintToken) return;
+            printStatus.textContent = "單據列印中，確認較慢。若已出紙，請先領取單據";
+        }).then(function (result) {
             if (token === activeReceiptPrintToken) finishPrintAnimation(targetOrder, true);
             return result;
-        })
-        .catch(function (error) {
-            if (!timedOut && token === activeReceiptPrintToken) showReceiptPrintRecovery(error);
-            return { ok: false, error: error };
         });
+    }).catch(function (error) {
+        if (token === activeReceiptPrintToken) showReceiptPrintRecovery(error);
+        return { ok: false, error: error };
+    });
 }
-

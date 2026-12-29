@@ -13,7 +13,7 @@ content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="小怪獸售票">
-<meta name="monster-app-version" content="V7.8.3.3 FIX87 Local Startup">
+<meta name="monster-app-version" content="V7.8.3.3 FIX88 Receipt Status">
 <meta id="kioskFirebaseSdkBase" content="https://www.gstatic.com/firebasejs/8.10.1/">
 <!-- V7.8.3.3 · FIX29A CONTROLLER115 COIN RESET MANAGER -->
 <!-- Preserved regression marker: V7.8.3.3 · FIX27B CONSUME POINTS 10 STEP -->
@@ -32,7 +32,7 @@ content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <link rel="apple-touch-icon" href="images/pwa/apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="images/pwa/icon-192.png">
 <!-- Preserved regression marker: css/style.css?v=7833fix26f -->
-<link rel="stylesheet" href="css/style.css?v=7833fix27b">
+<link rel="stylesheet" href="css/style.css?v=fix88">
 <!-- Preserved cache marker: css/admin-ui.css?v=73e3 -->
 <link rel="stylesheet" href="css/admin-ui.css?v=fix40">
 <link rel="stylesheet" href="css/pwa.css?v=73f1">
@@ -293,35 +293,11 @@ content="width=device-width, initial-scale=1.0, viewport-fit=cover">
         </h1>
 
         <div class="success-tip" id="successTip">
-            🎉 歡迎來到小怪獸放電所，祝您玩得開心！🎉 
         </div>
 
         <div class="print-area" id="printArea">
 
-            <div class="print-status" id="printStatus">
-                👾 小怪獸正在準備您的票券...
-            </div>
-
-            <div class="progress-bg">
-
-                <div class="progress-fill" id="progressFill"></div>
-
-            </div>
-
-            <div class="progress-text" id="progressText" aria-live="polite">
-                <span id="progressTextValue">0%</span>
-                <span class="receipt-progress-steps" id="receiptProgressSteps" aria-hidden="true">
-                    <span class="receipt-progress-step" style="-webkit-animation-delay:0s;animation-delay:0s;">0%</span>
-                    <span class="receipt-progress-step" style="-webkit-animation-delay:.40s;animation-delay:.40s;">12%</span>
-                    <span class="receipt-progress-step" style="-webkit-animation-delay:.80s;animation-delay:.80s;">25%</span>
-                    <span class="receipt-progress-step" style="-webkit-animation-delay:1.20s;animation-delay:1.20s;">38%</span>
-                    <span class="receipt-progress-step" style="-webkit-animation-delay:1.60s;animation-delay:1.60s;">51%</span>
-                    <span class="receipt-progress-step" style="-webkit-animation-delay:2.00s;animation-delay:2.00s;">64%</span>
-                    <span class="receipt-progress-step" style="-webkit-animation-delay:2.40s;animation-delay:2.40s;">76%</span>
-                    <span class="receipt-progress-step" style="-webkit-animation-delay:2.80s;animation-delay:2.80s;">86%</span>
-                    <span class="receipt-progress-step receipt-progress-step-last" style="-webkit-animation-delay:3.20s;animation-delay:3.20s;">94%</span>
-                </span>
-            </div>
+            <div class="print-status" id="printStatus" role="status">單據列印中</div>
 
         </div>
 
@@ -395,7 +371,7 @@ content="width=device-width, initial-scale=1.0, viewport-fit=cover">
         <h1>店長核對上一筆現金交易</h1>
         <p id="cashRecoveryOrder"></p>
         <p id="cashRecoveryStatus" role="status" aria-live="polite"></p>
-        <label><input type="checkbox" id="cashRecoveryPaperChecked" style="width:auto">
+        <label id="cashRecoveryPaperLabel"><input type="checkbox" id="cashRecoveryPaperChecked" style="width:auto">
             已核對紙本收據單號及金額，並確認票券已交付
         </label>
         <button type="button" class="big-btn" id="cashRecoveryConfirm" onclick="MonsterCashBridge.confirmManagerRecovery()">
@@ -1833,7 +1809,7 @@ content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 
 <script src="js/utils/legacy-polyfills.js?v=72c"></script>
 <!-- Preserved regression marker: js/core/enterprise-core.js?v=7833fix24 -->
-<script src="js/core/enterprise-core.js?v=fix87"></script>
+<script src="js/core/enterprise-core.js?v=fix88"></script>
 <script src="js/core/enterprise-bridge.js?v=740"></script>
 <script src="js/core/enterprise-guards.js?v=740"></script>
 
@@ -1857,7 +1833,7 @@ content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <script src="js/cloud/cloud-order-sync.js?v=fix77"></script>
 <!-- Preserved FIX37 marker: js/cloud/cloud-dashboard-sync.js?v=fix37 -->
 <script src="js/cloud/cloud-dashboard-sync.js?v=7833fix62"></script>    
-<script src="js/modules/print.js?v=fix85"></script>
+<script src="js/modules/print.js?v=fix88"></script>
 <script src="js/modules/stats.js?v=7833fix62"></script>
 <script src="js/modules/imageManager.js?v=72c"></script>
 <script src="js/core/sale-rule-engine.js?v=781"></script>
@@ -1887,9 +1863,9 @@ content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <script src="js/cloud/prepaid-print-queue.js?v=7833fix48"></script>
 <!-- Preserved FIX26F cache marker: js/modules/payment.js?v=7833fix26f -->
 <!-- Preserved FIX26F cache marker: js/cloud/linepay-scanner.js?v=7833fix26f -->
-<script src="js/modules/payment.js?v=fix83"></script>
+<script src="js/modules/payment.js?v=fix88"></script>
 <script src="js/cloud/linepay-scanner.js?v=fix83"></script>
-<script src="js/hardware/cash-bridge.js?v=fix82"></script>
+<script src="js/hardware/cash-bridge.js?v=fix88"></script>
 <script src="js/hardware/coin-manager.js?v=7833fix29a"></script>
 <script src="js/modules/detail.js?v=7833fix12"></script>
 <!-- Preserved FIX16 contract:
@@ -2048,7 +2024,7 @@ content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     function updateVersionBadge() {
         var badge = document.getElementById("monsterEnterpriseStatus");
         if (!badge) return false;
-        badge.textContent = "V7.8.3.3 · FIX87 · ONLINE";
+        badge.textContent = "V7.8.3.3 · FIX88 · ONLINE";
         return true;
     }
     if (!updateVersionBadge()) {

@@ -287,11 +287,13 @@ function savePaymentSalesRecord(paymentType, context, hardware) {
     window.salesHistory = salesHistory;
     saveSalesHistory();
     if (window.MonsterAuth) {
-        MonsterAuth.audit(
-            "order.create",
-            "建立訂單：" + order.orderNo + "，金額 NT$" + order.amount,
-            { source: order.source || "kiosk", targetType: "order", targetId: order.orderNo }
-        );
+        try {
+            MonsterAuth.audit(
+                "order.create",
+                "建立訂單：" + order.orderNo + "，金額 NT$" + order.amount,
+                { source: order.source || "kiosk", targetType: "order", targetId: order.orderNo }
+            );
+        } catch (error) { console.warn("[MonsterPayment] order audit failed:", order.orderNo, error); }
     }
     return { order: order, created: true };
 }
@@ -322,14 +324,18 @@ function showCompletedPayment(order, recovered) {
     isReprint = false;
     showPage("successPage");
     countdownNumber.innerHTML = "";
-    updateSuccessItems();
+    try { updateSuccessItems(); }
+    catch (error) {
+        var itemsBox = document.getElementById("successItems");
+        if (itemsBox) itemsBox.textContent = "請至櫃檯核對領取物品。";
+        console.warn("[MonsterPayment] receipt display failed:", order.orderNo, error);
+    }
     if (recovered) {
         resetPrintDisplay();
         if (order.receiptPrintStatus === "printed") finishPrintAnimation(order, true);
         else showReceiptPrintRecovery(new Error("LINE Pay 原訂單已保留。請先確認是否已出紙，再由員工從原單補印。"));
         return;
     }
-    successTip.innerHTML = "👾 小怪獸正在準備您的票券...";
     startPrintAnimation();
 }
 
@@ -347,7 +353,8 @@ function finalizePaymentContext(paymentType, context, hardware) {
         }
         return { order: saved.order, created: false };
     }
-    applyPaymentSideEffects(context, saved.order);
+    try { applyPaymentSideEffects(context, saved.order); }
+    catch (error) { console.error("[MonsterPayment] post-sale update failed:", saved.order.orderNo, error); }
     showCompletedPayment(saved.order);
     return { order: saved.order, created: true };
 }
