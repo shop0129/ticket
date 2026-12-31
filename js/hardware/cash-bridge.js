@@ -270,6 +270,7 @@
         }
         var target = purchasePage();
         var current = document.querySelector(".page.active");
+        if (current && current.id === "successPage" && active && active.authorization) return;
         if (
             typeof showPage === "function" &&
             (!current || current.id !== target)
@@ -913,6 +914,21 @@
         showRecoveryBlocked(new Error("上一筆已付款，但尚未確認出票。請店長先核對紙本收據和售票紀錄"));
     }
 
+    function completeRecoveredCashReceipt(order) {
+        var page = document.querySelector(".page.active");
+        var displayed = window.currentPrintOrder;
+        if (!managerRecoveryRequested && page && page.id === "successPage" &&
+            displayed && displayed.orderNo === order.orderNo &&
+            displayed.printAuthorizationId === order.printAuthorizationId &&
+            typeof window.finishPrintAnimation === "function") {
+            hideOverlay();
+            window.finishPrintAnimation(order, true);
+        }
+        // finishPrintAnimation may already have started this acknowledgement.
+        // acknowledgeIssued coalesces requests for the same active transaction.
+        acknowledgeIssued();
+    }
+
     function confirmOriginalReceiptOnRecovery(transaction, order, payload) {
         var printer = window.MonsterReceiptPrinter;
         var authorizationId = transaction.authorization.authorizationId;
@@ -945,7 +961,7 @@
             currentOrder.receiptPrintBytes = Number(receipt.bytesWritten);
             currentOrder.receiptPrintLastError = "";
             // The existing acknowledgement persists this record with the paid order.
-            acknowledgeIssued();
+            completeRecoveredCashReceipt(currentOrder);
         }, function () {
             if (checkingOriginalReceipt === transaction) checkingOriginalReceipt = null;
             if (active === transaction && !managerRecoveryRequested && !issueConfirmation) {
@@ -989,7 +1005,7 @@
         active.updatedAt = Date.now();
         saveActive();
         if (savedOrder && savedOrder.receiptPrintStatus === "printed") {
-            acknowledgeIssued();
+            completeRecoveredCashReceipt(savedOrder);
             return;
         }
         if (savedOrder && confirmOriginalReceiptOnRecovery(active, savedOrder, payload)) return;
@@ -1058,7 +1074,8 @@
                 throw error;
             }
             if (active === transaction) {
-                showRecoveryBlocked(error);
+                var current = document.querySelector(".page.active");
+                if (!current || current.id !== "successPage") showRecoveryBlocked(error);
                 setTimeout(function () {
                     if (active === transaction && active.state === "ACK_PENDING") recoverWhenBridgeReady();
                 }, 2000);

@@ -419,7 +419,6 @@
             var retryAllowed = false;
             var sawJob = false;
             var lastError;
-            var retryUntil = Date.now() + RECEIPT_RESPONSE_TIMEOUT_MS * 2;
             var lookupTimer;
             var deadlineTimer = setTimeout(function () {
                 var error = new Error(lastError && lastError.message ||
@@ -481,7 +480,7 @@
                     if (settled) return;
                     // Both transports address the same Controller. Its persisted
                     // job claim prevents a second serial write for this job ID.
-                    if (retryAllowed && !sawJob && Date.now() < retryUntil &&
+                    if (retryAllowed && !sawJob &&
                         (error.code === "RECEIPT_NOT_FOUND" || canRetryDelivery(error))) {
                         retryAllowed = false;
                         send(true);
