@@ -1,4 +1,4 @@
-// 小怪獸售票機 V7.8.3.3 FIX105 Cash Receipt Screen
+// 小怪獸售票機 V7.8.3.3 FIX106 FIX77 Restore and Faster Entry
 // Preserved FIX39 cache marker: fix39-linepay-device-identity
 // Preserved FIX38 cache marker: fix38-staff-dashboard-date
 // Preserved FIX37 cache marker: fix37-taipei-business-day
@@ -30,7 +30,7 @@ var CACHE_PREFIX = "monster-ticket-pwa-";
 // Preserved regression markers: 7833-fix47b-firebase-region-callable-20261022-1 / 7833-fix47d-direct-prepaid-fallback-20261023-1
 // Preserved FIX47E cache marker: 7833-fix47e-receipt-pair-recovery-20261023-1
 // Preserved test marker: fix47f-sticky-printer-recovery
-var CACHE_NAME = CACHE_PREFIX + "7833-fix105-cash-receipt-screen-1";
+var CACHE_NAME = CACHE_PREFIX + "7833-fix106-fix77-restore-and-entry-1";
 var OFFLINE_PAGE = "./offline.html";
 var CORE_ASSETS = [
     "./index.html",
@@ -158,19 +158,31 @@ var CORE_ASSETS = [
 ];
 
 var INSTALL_BATCH_SIZE = 4;
-var CHECKOUT_ASSET_VERSION = "fix105";
+var CHECKOUT_ASSET_VERSION = "fix106";
 var CHECKOUT_ASSETS = [
-    "./js/core/enterprise-core.js",
-    "./js/cloud/cloud-order-sync.js",
+    "./css/style.css",
     "./js/cloud/cloud-member-sync.js",
+    "./js/cloud/cloud-order-lifecycle.js",
+    "./js/cloud/cloud-order-sync.js",
+    "./js/cloud/cloud-ticket-sync.js",
+    "./js/cloud/firebase-connect.js",
+    "./js/cloud/linepay-scanner.js",
+    "./js/core/enterprise-core.js",
+    "./js/core/sale-rule-engine.js",
+    "./js/display.js",
+    "./js/hardware/cash-bridge.js",
+    "./js/hardware/receipt-printer.js",
+    "./js/modules/consumePoints.js",
     "./js/modules/dashboard.js",
+    "./js/modules/hardwareTest.js",
+    "./js/modules/history.js",
     "./js/modules/page.js",
     "./js/modules/payment.js",
     "./js/modules/print.js",
-    "./js/hardware/receipt-printer.js",
-    "./js/hardware/cash-bridge.js",
-    "./js/core/sale-rule-engine.js",
-    "./js/modules/ticketCatalog.js"
+    "./js/modules/ticketCatalog.js",
+    "./js/script.js",
+    "./js/staff/order-center.js",
+    "./js/utils/storage.js"
 ];
 
 function cacheCoreAsset(cache, asset) {

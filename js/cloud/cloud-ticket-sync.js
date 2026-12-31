@@ -94,11 +94,10 @@
             ? MonsterTicketDataSync.normalizeMap(backup)
             : cloneValue(backup);
 
-        try{
-            localStorage.setItem("ticketData", JSON.stringify(ticketData));
-        }catch(error){
-            console.warn("[MonsterTicketCloud] 無法儲存恢復的票券資料", error);
-        }
+        localStorage.setItem(
+            "ticketData",
+            JSON.stringify(ticketData)
+        );
 
         if(typeof renderTicketCatalog === "function"){
             renderTicketCatalog();

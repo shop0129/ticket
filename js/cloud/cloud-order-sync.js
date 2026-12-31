@@ -17,7 +17,7 @@
 
     var orderRef = null;
     var resetRef = null;
-    var globalResetAt = 0;
+    var globalResetAt = readAppliedResetTime();
     var initialized = false;
     var applyingCloud = false;
     var pendingWrite = false;
@@ -34,6 +34,15 @@
 
     window.MonsterOrderCloud =
         window.MonsterOrderCloud || {};
+
+    function readAppliedResetTime(){
+        try{
+            var stamp = Number(localStorage.getItem("monsterTicketOrderResetAt"));
+            return isFinite(stamp) && stamp > 0 ? stamp : 0;
+        }catch(error){
+            return 0;
+        }
+    }
 
     function cloneValue(value){
         return JSON.parse(JSON.stringify(value));
@@ -576,9 +585,6 @@
         var memberPage =
         document.getElementById("memberManagerPage");
 
-        var memberHistoryPage =
-        document.getElementById("memberHistoryPage");
-
         if(
             typeof renderSalesHistory === "function" &&
             salesPage &&
@@ -609,8 +615,6 @@
 
         if(
             typeof renderMemberHistory === "function" &&
-            memberHistoryPage &&
-            memberHistoryPage.classList.contains("active") &&
             typeof currentMemberHistoryId !== "undefined" &&
             currentMemberHistoryId
         ){

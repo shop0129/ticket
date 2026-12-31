@@ -1,4 +1,4 @@
-// 小怪獸售票機 V7.8.3.3 FIX79｜0 元活動票完成流程保護
+// 小怪獸售票機 V7.8.3.3 FIX72｜0 元活動票直接出票
 // LINE Pay Offline API 掃碼＋本機硬體現金授權共用交易核心
 // Android WebView 61 相容（ES5）
 var countdownNumber = document.getElementById("countdownNumber");
@@ -287,13 +287,11 @@ function savePaymentSalesRecord(paymentType, context, hardware) {
     window.salesHistory = salesHistory;
     saveSalesHistory();
     if (window.MonsterAuth) {
-        try {
-            MonsterAuth.audit(
-                "order.create",
-                "建立訂單：" + order.orderNo + "，金額 NT$" + order.amount,
-                { source: order.source || "kiosk", targetType: "order", targetId: order.orderNo }
-            );
-        } catch (error) { console.warn("[MonsterPayment] order audit failed:", order.orderNo, error); }
+        MonsterAuth.audit(
+            "order.create",
+            "建立訂單：" + order.orderNo + "，金額 NT$" + order.amount,
+            { source: order.source || "kiosk", targetType: "order", targetId: order.orderNo }
+        );
     }
     return { order: order, created: true };
 }
@@ -318,42 +316,24 @@ function applyPaymentSideEffects(context, order) {
     saveSalesHistory();
 }
 
-function showCompletedPayment(order, recovered) {
+function showCompletedPayment(order) {
     currentPrintOrder = order;
     window.currentPrintOrder = order;
     isReprint = false;
-    if (!recovered) startPrintAnimation();
-    try {
-        showPage("successPage");
-        updateSuccessItems();
-    } catch (error) {
-        console.warn("[MonsterPayment] receipt display failed:", order.orderNo, error);
-    }
-    if (recovered) {
-        resetPrintDisplay();
-        if (order.receiptPrintStatus === "printed") finishPrintAnimation(order, true);
-        else showReceiptPrintRecovery(new Error("LINE Pay 原訂單已保留。請先確認是否已出紙，再由員工從原單補印。"));
-        return;
-    }
+    showPage("successPage");
+    countdownNumber.innerHTML = "";
+    updateSuccessItems();
+    startPrintAnimation();
+    successTip.innerHTML = "👾 小怪獸正在準備您的票券...";
 }
 
 function finalizePaymentContext(paymentType, context, hardware) {
     var saved = savePaymentSalesRecord(paymentType, context, hardware);
     if (!saved.created) {
-        if (paymentType === "LINE Pay") {
-            if (saved.order.orderNo !== context.orderNo ||
-                saved.order.linePayTransactionId !== String(hardware.transactionId) ||
-                Number(saved.order.amount) !== Number(context.amount) ||
-                saved.order.status === "cancel") {
-                throw new Error("LINE Pay 原訂單資料不一致，請由員工核對");
-            }
-            showCompletedPayment(saved.order, true);
-        }
         return { order: saved.order, created: false };
     }
+    applyPaymentSideEffects(context, saved.order);
     showCompletedPayment(saved.order);
-    try { applyPaymentSideEffects(context, saved.order); }
-    catch (error) { console.error("[MonsterPayment] post-sale update failed:", saved.order.orderNo, error); }
     return { order: saved.order, created: true };
 }
 

@@ -118,35 +118,43 @@ function testBrowserPrint() {
     }, 150);
 }
 // =========================================
-// 測試正式原單的送印通道，不收款、不建立訂單。
-var originalReceiptTestPending = false;
+// 列印動畫測試
+// 不建立訂單、不更新統計
+// =========================================
 function testPrintAnimation() {
-    if (originalReceiptTestPending) return;
-    if (!window.MonsterReceiptPrinter) {
-        setHardwareStatus("收據機模組尚未載入。", "error");
-        return;
-    }
-    var id = Date.now();
-    var order = {
-        orderNo: "TEST-" + id,
-        createdAt: id,
+    playClick();
+    var previousOrder = currentPrintOrder;
+    var previousReprint = isReprint;
+    currentPrintOrder = {
+        orderNo: "TEST-" + Date.now(),
+        date: new Date().toLocaleDateString("zh-TW"),
+        time: new Date().toLocaleTimeString("zh-TW", {
+            hour: "2-digit",
+            minute: "2-digit"
+        }),
         payment: "測試模式",
-        printAuthorizationId: "PRINT-TEST-" + id,
         amount: 0,
-        items: [{ id: "hardwareTest", title: "自動出單測試，不可入場", price: 0 }]
+        items: [{
+                id: "hardwareTest",
+                title: "硬體測試票券",
+                price: 0,
+                token: 0,
+                toy: "none",
+                reward: ""
+            }],
+        status: "normal"
     };
-    originalReceiptTestPending = true;
-    setHardwareStatus("正在送出原單格式的測試紙…", "normal");
-    Promise.resolve().then(function () {
-        return MonsterReceiptPrinter.printOrder(order, { test: true });
-    }).then(function () {
-        setHardwareStatus("控制器已回報送印完成，請確認出紙口是否有測試紙。", "success");
-    }).catch(function (error) {
-        setHardwareStatus("原單格式送印失敗。", "error");
-        hardwareStatus.textContent += " " + (error.message || "") + (error.code ? "（" + error.code + "）" : "");
-    }).then(function () {
-        originalReceiptTestPending = false;
-    });
+    isReprint = true;
+    showPage("successPage");
+    countdownNumber.innerHTML = "";
+    updateSuccessItems();
+    startPrintAnimation();
+    setTimeout(function () {
+        currentPrintOrder =
+            previousOrder;
+        isReprint =
+            previousReprint;
+    }, 100);
 }
 // =========================================
 // 全螢幕測試

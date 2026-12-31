@@ -9,12 +9,6 @@
     var BASE_URLS = ["http://127.0.0.1:8765/v1", "http://localhost:8765/v1"];
     var PAIRING_KEY = "monsterCashBridgePairingKeyV1";
     var API_TIMEOUT_MS = 7000;
-    var RECEIPT_RESPONSE_TIMEOUT_MS = 11000;
-    var RECEIPT_LOOKUP_TIMEOUT_MS = 3000;
-    var ORIGINAL_CONFIRM_TIMEOUT_MS = 300000;
-    var ORIGINAL_LOOKUP_INTERVAL_MS = 4000;
-    var ORIGINAL_RECEIPT_ATTEMPT_KEY = "monsterLastOriginalReceiptAttemptV1";
-    var preferredBaseUrl = BASE_URLS[0];
 
     function pairingKey() {
         return String(localStorage.getItem(PAIRING_KEY) || "").trim();
@@ -33,18 +27,11 @@
         return data;
     }
 
-    function requestTimeout(path, options) {
-        if (path === "/receipts" && options.method === "POST") return RECEIPT_RESPONSE_TIMEOUT_MS;
-        if (path.indexOf("/receipts/") === 0) return RECEIPT_LOOKUP_TIMEOUT_MS;
-        return API_TIMEOUT_MS;
-    }
-
     function xhrRequest(baseUrl, path, options) {
         return new Promise(function (resolve, reject) {
             var xhr = new XMLHttpRequest();
             var settled = false;
             var timer;
-            var timeoutMs = requestTimeout(path, options);
 
             function finish(error, data) {
                 if (settled) return;
@@ -56,18 +43,17 @@
 
             try {
                 xhr.open(options.method || "GET", baseUrl + path, true);
-                xhr.timeout = timeoutMs;
+                xhr.timeout = API_TIMEOUT_MS;
                 xhr.setRequestHeader("X-Monster-Bridge-Key", pairingKey());
                 xhr.setRequestHeader("Content-Type", "application/json");
             } catch (openError) {
                 openError.code = openError.code || "CONTROLLER_CONNECTION_FAILED";
-                openError.requestNotSent = true;
                 finish(openError);
                 return;
             }
 
             xhr.onreadystatechange = function () {
-                if (xhr.readyState !== 4 || settled || !xhr.status) return;
+                if (xhr.readyState !== 4 || settled) return;
                 try { finish(null, parseResponse(Number(xhr.status || 0), xhr.responseText || "")); }
                 catch (responseError) { finish(responseError); }
             };
@@ -84,11 +70,11 @@
             timer = setTimeout(function () {
                 var error;
                 if (settled) return;
+                try { xhr.abort(); } catch (ignore) {}
                 error = new Error("收據機控制器連線逾時，請確認 Controller 正在執行");
                 error.code = "CONTROLLER_TIMEOUT";
                 finish(error);
-                try { xhr.abort(); } catch (ignore) {}
-            }, timeoutMs + 500);
+            }, API_TIMEOUT_MS + 500);
             try {
                 xhr.send(options.body !== undefined ? JSON.stringify(options.body) : null);
             } catch (sendError) {
@@ -108,25 +94,9 @@
             }
         };
         if (options.body !== undefined) request.body = JSON.stringify(options.body);
-        return new Promise(function (resolve, reject) {
-            var timer = setTimeout(function () {
-                var error = new Error("收據機控制器連線逾時");
-                error.code = "CONTROLLER_TIMEOUT";
-                reject(error);
-            }, requestTimeout(path, options));
-            Promise.resolve().then(function () {
-                return fetch(baseUrl + path, request);
-            }).then(function (response) {
-                return response.text().then(function (responseText) {
-                    return parseResponse(response.status, responseText);
-                });
-            }).then(function (result) {
-                clearTimeout(timer);
-                resolve(result);
-            }, function (error) {
-                clearTimeout(timer);
-                if (!error.code) error.code = "CONTROLLER_CONNECTION_FAILED";
-                reject(error);
+        return fetch(baseUrl + path, request).then(function (response) {
+            return response.text().then(function (responseText) {
+                return parseResponse(response.status, responseText);
             });
         });
     }
@@ -138,18 +108,11 @@
 
     function api(path, options) {
         options = options || {};
-        var first = preferredBaseUrl;
-        var second = first === BASE_URLS[0] ? BASE_URLS[1] : BASE_URLS[0];
-        return requestAt(first, path, options).catch(function (firstError) {
-            if (firstError && /^(?:PAIRING_REQUIRED|RECEIPT_NOT_FOUND|HTTP_401|HTTP_403)$/.test(firstError.code || "")) {
+        return requestAt(BASE_URLS[0], path, options).catch(function (firstError) {
+            if (firstError && (firstError.code === "PAIRING_REQUIRED" || firstError.code === "HTTP_401" || firstError.code === "HTTP_403")) {
                 throw firstError;
             }
-            // 原始請求可能已出紙。只有查詢或確定尚未送出的列印可換位址。
-            if (options.method === "POST" && !firstError.requestNotSent) throw firstError;
-            return requestAt(second, path, options).then(function (result) {
-                preferredBaseUrl = second;
-                return result;
-            }).catch(function (secondError) {
+            return requestAt(BASE_URLS[1], path, options).catch(function (secondError) {
                 secondError.message = (secondError.message || "無法連接售票機 Controller") + "（已嘗試 127.0.0.1 與 localhost）";
                 throw secondError;
             });
@@ -294,11 +257,6 @@
         return "REPRINT:" + orderNo + ":" + Date.now() + ":" + Math.floor(Math.random() * 1000000);
     }
 
-    function originalJobForOrder(order) {
-        var savedId = order.receiptPrintOriginalJobId || order.receiptPrintJobId;
-        return savedId && !/^REPRINT:/.test(savedId) ? savedId : originalJobId(order);
-    }
-
     function buildRequest(order, options) {
         options = options || {};
         var reprint = !!options.reprint;
@@ -307,7 +265,7 @@
         var dateTime = [order.date || "", order.time || ""].join(" ").trim();
         if (!dateTime) dateTime = new Date(Number(order.createdAt || Date.now())).toLocaleString("zh-TW");
         return {
-            jobId: reprint ? reprintJobId(order) : originalJobForOrder(order),
+            jobId: reprint ? reprintJobId(order) : (order.receiptPrintJobId || originalJobId(order)),
             orderNo: String(order.orderNo || order.cloudId || "NO-ORDER"),
             mode: reprint ? "REPRINT" : "ORIGINAL",
             payment: String(order.payment || "未記錄"),
@@ -327,182 +285,7 @@
 
     function persistOrder(order) {
         order.updatedAt = Date.now();
-        // 雲端同步可能在等出紙時換掉售票紀錄內的物件。只回寫列印欄位。
-        var current = Array.isArray(window.salesHistory) && window.salesHistory.find(function (item) {
-            return item && item.orderNo === order.orderNo;
-        });
-        if (current && current !== order &&
-            Number(current.receiptPrintRequestedAt || 0) <= Number(order.receiptPrintRequestedAt)) {
-            Object.keys(order).forEach(function (key) {
-                if (key.indexOf("receiptPrint") === 0 || key.indexOf("receiptReprint") === 0 ||
-                    key === "receiptLastReprintedAt") current[key] = order[key];
-            });
-            current.updatedAt = Math.max(Number(current.updatedAt || 0), order.updatedAt);
-        }
         if (typeof saveSalesHistory === "function") saveSalesHistory();
-    }
-
-    function confirmsPrinted(result, request) {
-        if (!result || result.ok === false ||
-            (result.jobId && result.jobId !== request.jobId) ||
-            (result.orderNo && result.orderNo !== request.orderNo) ||
-            (result.mode && result.mode !== request.mode)) return false;
-        var state = String(result.state || "").trim().toUpperCase();
-        var status = String(result.status || "").trim().toUpperCase();
-        if (state || status) return (!state || state === "PRINTED") && (!status || status === "PRINTED");
-        return result.ok === true && Number(result.bytesWritten) > 0 && Number(result.finishedAt) > 0;
-    }
-
-    function lookupReceipt(jobId, orderNo) {
-        var path = "/receipts/" + encodeURIComponent(jobId);
-        return api(path).catch(function (error) {
-            if (typeof XMLHttpRequest === "undefined" || typeof fetch !== "function" ||
-                !canRetryDelivery(error)) throw error;
-            return fetchRequest(preferredBaseUrl, path, {});
-        }).then(function (result) {
-            if (!result || result.ok === false || result.jobId !== jobId || result.orderNo !== orderNo) {
-                throw new Error("控制器回傳的列印工作或單號不符");
-            }
-            return result;
-        });
-    }
-
-    function getPrinterStatus() {
-        return api("/printer/status").then(function (result) {
-            if (result && result.ok === true) return result;
-            throw new Error(result && result.message || "控制器尚未確認能開啟收據機");
-        });
-    }
-
-    function unconfirmedReceipt(result) {
-        var error = new Error(result && result.message || "控制器未確認已出紙，請先核對原訂單與出紙口。");
-        error.receipt = result;
-        return error;
-    }
-
-    function recordOriginalAttempt(request, status, error) {
-        if (request.mode !== "ORIGINAL" || /^TEST-/.test(request.orderNo)) return;
-        try {
-            localStorage.setItem(ORIGINAL_RECEIPT_ATTEMPT_KEY, JSON.stringify({
-                orderNo: request.orderNo,
-                jobId: request.jobId,
-                status: status,
-                code: error && error.code || "",
-                message: error && error.message || ""
-            }));
-        } catch (ignore) {}
-    }
-
-    function receiptState(error) {
-        return String(error && error.receipt && error.receipt.state || "").toUpperCase();
-    }
-
-    function canRetryDelivery(error) {
-        return !receiptState(error) && (error.requestNotSent ||
-            /^(?:CONTROLLER_TIMEOUT|CONTROLLER_CONNECTION_FAILED|HTTP_5\d\d)$/.test(error.code || ""));
-    }
-
-    function sendReceipt(request, transport) {
-        var options = { method: "POST", body: request };
-        var pending = transport
-            ? transport(preferredBaseUrl, "/receipts", options)
-            : api("/receipts", options);
-        return pending.then(function (result) {
-            if (!confirmsPrinted(result, request)) throw unconfirmedReceipt(result);
-            return result;
-        });
-    }
-
-    function sendOriginalReceipt(request) {
-        return new Promise(function (resolve, reject) {
-            var settled = false;
-            var retryAllowed = false;
-            var sawJob = false;
-            var lastError;
-            var lookupTimer;
-            var deadlineTimer = setTimeout(function () {
-                var error = new Error(lastError && lastError.message ||
-                    "控制器尚未確認原單列印結果，請員工查詢原單。");
-                error.code = "RECEIPT_CONFIRM_TIMEOUT";
-                error.receipt = lastError && lastError.receipt;
-                finish(error);
-            }, ORIGINAL_CONFIRM_TIMEOUT_MS);
-
-            function finish(error, result) {
-                if (settled) return;
-                settled = true;
-                clearTimeout(lookupTimer);
-                clearTimeout(deadlineTimer);
-                if (error) reject(error);
-                else resolve(result);
-            }
-
-            function send(isRetry) {
-                var alternative = typeof XMLHttpRequest !== "undefined" && typeof fetch === "function"
-                    ? fetchRequest
-                    : function (base, path, options) {
-                        var alternateBase = base === BASE_URLS[0] ? BASE_URLS[1] : BASE_URLS[0];
-                        return requestAt(alternateBase, path, options);
-                    };
-                recordOriginalAttempt(request, isRetry ? "以同一原單編號重新送印" : "正在向控制器送印");
-                sendReceipt(request, isRetry ? alternative : requestAt).then(function (result) {
-                    finish(null, result);
-                }, function (error) {
-                    if (settled) return;
-                    lastError = error;
-                    if (receiptState(error) === "CLAIMED" || error.code === "RECEIPT_ALREADY_CLAIMED") {
-                        sawJob = true;
-                    } else if (canRetryDelivery(error)) {
-                        retryAllowed = !isRetry;
-                    } else {
-                        finish(error);
-                    }
-                });
-            }
-
-            function scheduleLookup() {
-                if (!settled) lookupTimer = setTimeout(check, ORIGINAL_LOOKUP_INTERVAL_MS);
-            }
-
-            function check() {
-                if (settled) return;
-                lookupReceipt(request.jobId, request.orderNo).then(function (result) {
-                    if (settled) return;
-                    sawJob = true;
-                    if (confirmsPrinted(result, request)) {
-                        finish(null, result);
-                        return;
-                    }
-                    lastError = unconfirmedReceipt(result);
-                    if (receiptState(lastError) === "CLAIMED") scheduleLookup();
-                    else finish(lastError);
-                }, function (error) {
-                    if (settled) return;
-                    // Both transports address the same Controller. Its persisted
-                    // job claim prevents a second serial write for this job ID.
-                    if (retryAllowed && !sawJob &&
-                        (error.code === "RECEIPT_NOT_FOUND" || canRetryDelivery(error))) {
-                        retryAllowed = false;
-                        send(true);
-                    }
-                    scheduleLookup();
-                });
-            }
-
-            send(false);
-            scheduleLookup();
-        });
-    }
-
-    function sendManualReceipt(request) {
-        return sendReceipt(request).catch(function (error) {
-            if (!canRetryDelivery(error) && receiptState(error) !== "CLAIMED" &&
-                error.code !== "RECEIPT_ALREADY_CLAIMED") throw error;
-            return lookupReceipt(request.jobId, request.orderNo).then(function (result) {
-                if (confirmsPrinted(result, request)) return result;
-                throw unconfirmedReceipt(result);
-            }, function () { throw error; });
-        });
     }
 
     function printOrder(order, options) {
@@ -519,68 +302,48 @@
         if (!request.items.length) {
             return Promise.reject(new Error("訂單沒有可列印的購買項目"));
         }
-        if (!options.reprint) {
-            order.receiptPrintOriginalJobId = request.jobId;
-            order.receiptPrintJobId = request.jobId;
-        }
+        if (!options.reprint) order.receiptPrintJobId = request.jobId;
         order.receiptPrintStatus = "printing";
         order.receiptPrintLastError = "";
         order.receiptPrintRequestedAt = Date.now();
-        var confirmation = request.mode === "ORIGINAL" && !options.test
-            ? sendOriginalReceipt(request)
-            : sendManualReceipt(request);
-        return confirmation.then(function (result) {
-            recordOriginalAttempt(request, "控制器已接收並寫入收據機");
+        persistOrder(order);
+
+        return api("/receipts", { method: "POST", body: request }).then(function (result) {
             order.receiptPrintStatus = "printed";
+            order.receiptPrintJobId = request.jobId;
             order.receiptPrintedAt = Number(result.finishedAt || Date.now());
             order.receiptPrintBytes = Number(result.bytesWritten || 0);
             order.receiptPrintLastError = "";
             if (options.reprint) {
-                order.receiptReprintJobId = request.jobId;
                 order.receiptReprintCount = Number(order.receiptReprintCount || 0) + 1;
                 order.receiptLastReprintedAt = Date.now();
             }
-            if (options.test) return result;
-            try { persistOrder(order); }
-            catch (storageError) { console.error("[MonsterReceiptPrinter] 已出紙，列印狀態儲存失敗", storageError); }
-            try {
-                if (!window.MonsterAuth) return result;
+            persistOrder(order);
+            if (window.MonsterAuth) {
                 MonsterAuth.audit(
                     options.reprint ? "order.receipt_reprint" : "order.receipt_print",
                     (options.reprint ? "補印" : "列印") + "實體收據：" + order.orderNo,
                     { source: options.reprint ? "staff" : "kiosk", targetType: "order", targetId: order.orderNo }
                 );
-            } catch (auditError) { console.warn("[MonsterReceiptPrinter] 列印紀錄寫入失敗", auditError); }
+            }
             return result;
-        }, function (error) {
-            recordOriginalAttempt(request, "送印未確認", error);
+        }).catch(function (error) {
             var receipt = error.receipt || {};
-            var state = String(receipt.state || "").toLowerCase();
-            order.receiptPrintStatus = state && state !== "printed" ? state : "unconfirmed";
+            order.receiptPrintStatus = String(receipt.state || "failed").toLowerCase();
             order.receiptPrintLastError = error.message || String(error);
             order.receiptPrintFailedAt = Date.now();
-            try { if (!options.test) persistOrder(order); }
-            catch (storageError) { console.error("[MonsterReceiptPrinter] 列印錯誤狀態儲存失敗", storageError); }
+            persistOrder(order);
             throw error;
         });
     }
 
     window.MonsterReceiptPrinter = {
-        version: "1.9-fix103-original-dispatch",
+        version: "1.3-fix47g-xhr-loopback-fallback",
         hasPairing: function () { return /^\d{8}$/.test(pairingKey()); },
-        getStatus: getPrinterStatus,
+        getStatus: function () { return api("/printer/status"); },
         ensureReady: ensureReady,
         clearPairing: clearPairingKey,
         printOrder: printOrder,
-        getOriginalJob: function (order) {
-            return lookupReceipt(originalJobForOrder(order), String(order.orderNo));
-        },
-        getOriginalAttempt: function (orderNo) {
-            try {
-                var attempt = JSON.parse(localStorage.getItem(ORIGINAL_RECEIPT_ATTEMPT_KEY) || "null");
-                return attempt && attempt.orderNo === orderNo ? attempt : null;
-            } catch (ignore) { return null; }
-        },
         buildRequest: buildRequest
     };
 

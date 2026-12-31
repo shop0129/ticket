@@ -83,9 +83,7 @@ function loginAdmin() {
     MonsterAuth.loginAsync(account, password).then(function (success) {
         if (!success) { throw { message: "帳號、密碼錯誤或帳號已停用" }; }
         passwordInput.value = "";
-        if (!window.MonsterCashBridge || !MonsterCashBridge.openManagerRecovery()) {
-            showPage("adminHomePage");
-        }
+        showPage("adminHomePage");
         applyRolePermissions();
     }).catch(function (error) {
         alert("❌ " + cloudLoginErrorMessage(error));

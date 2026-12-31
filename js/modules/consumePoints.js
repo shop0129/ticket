@@ -127,13 +127,5 @@
     }catch(e){ console.warn("consume point settings sync",e); }
   }
   window.ConsumePoints={settings:settings,save:save,earn:earn,calculateRedemption:calc,current:current,reset:reset,render:render,maxRedeem:maxRedeem,redeemStep:REDEEM_STEP,redeemValue:REDEEM_VALUE};
-  document.addEventListener("DOMContentLoaded",function(){
-    inject();
-    if(window.MonsterCloud && typeof MonsterCloud.onReady === "function"){
-      MonsterCloud.onReady(syncCloud);
-    }else{
-      syncCloud();
-    }
-    setInterval(render,1000);
-  });
+  document.addEventListener("DOMContentLoaded",function(){inject();syncCloud();setInterval(render,1000);});
 })();

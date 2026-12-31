@@ -24,11 +24,9 @@ function saveSalesHistory() {
         typeof window.MonsterOrderCloud.onLocalSave ===
         "function"
     ){
-        try {
-            window.MonsterOrderCloud.onLocalSave(salesHistory);
-        } catch (error) {
-            console.error("[MonsterOrderCloud] order sync scheduling failed:", error);
-        }
+        window.MonsterOrderCloud.onLocalSave(
+            salesHistory
+        );
     }
 }
 function saveSystemSetting() {

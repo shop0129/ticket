@@ -374,8 +374,6 @@ function returnToKioskHome(reason) {
 
 function showPage(pageId) {
     var previousPage = activePageId();
-    if (pageId === "homePage" && previousPage === "successPage" &&
-        hasBlockingCheckoutTransaction()) return false;
     clearInterval(countdownTimer);
     if (previousPage === "homePage" && pageId !== "homePage") {
         cancelPendingHomeRoute("route-" + pageId);

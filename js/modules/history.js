@@ -296,42 +296,6 @@ function openOrderDetail(index) {
     if (orderDetailContent) {
         orderDetailContent.innerHTML = html;
     }
-    var lookupButton = document.getElementById("lookupOriginalReceipt");
-    var receiptDetails = document.getElementById("originalReceiptStatus");
-    if (lookupButton && receiptDetails) {
-        lookupButton.hidden = !window.MonsterReceiptPrinter || !MonsterReceiptPrinter.hasPairing();
-        lookupButton.disabled = false;
-        receiptDetails.textContent = order.receiptPrintLastError ? "上次列印訊息：" + order.receiptPrintLastError : "";
-        lookupButton.onclick = function () {
-            var lookup = this.onclick;
-            this.disabled = true;
-            receiptDetails.textContent = "查詢原單列印紀錄中…";
-            MonsterReceiptPrinter.getOriginalJob(order).then(function (result) {
-                if (lookupButton.onclick !== lookup) return;
-                receiptDetails.textContent = result.state === "PRINTED"
-                    ? "控制器已將原單送往收據機，請核對實際是否出紙。"
-                    : "原單列印狀態：" + (result.message || "尚未確認出紙。請先核對出紙口。");
-                var claimedAt = Number(result.claimedAt);
-                var finishedAt = Number(result.finishedAt);
-                if (claimedAt > 0 && finishedAt >= claimedAt) {
-                    receiptDetails.textContent += " 控制器處理時間約 " + Math.round((finishedAt - claimedAt) / 1000) + " 秒。";
-                }
-            }).catch(function (error) {
-                if (lookupButton.onclick !== lookup) return;
-                receiptDetails.textContent = error.code === "RECEIPT_NOT_FOUND" && Number(order.receiptReprintCount) > 0
-                    ? "找不到原單列印工作。這筆已有補印成功紀錄，請核對收據是否已交付。"
-                    : (error.message || "目前無法查詢原單列印紀錄。");
-                if (error.code === "RECEIPT_NOT_FOUND" && MonsterReceiptPrinter.getOriginalAttempt) {
-                    var attempt = MonsterReceiptPrinter.getOriginalAttempt(order.orderNo);
-                    receiptDetails.textContent += attempt
-                        ? " 本機送印紀錄：" + (attempt.message || attempt.status) + (attempt.code ? "（" + attempt.code + "）" : "")
-                        : " 本機沒有這筆原單的送印紀錄。";
-                }
-            }).then(function () {
-                if (lookupButton.onclick === lookup) lookupButton.disabled = false;
-            });
-        };
-    }
     if (typeof renderToyPointOrderPanel ===
         "function") {
         renderToyPointOrderPanel(order.orderNo);
