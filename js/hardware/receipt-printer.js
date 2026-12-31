@@ -11,7 +11,7 @@
     var API_TIMEOUT_MS = 7000;
     var RECEIPT_RESPONSE_TIMEOUT_MS = 11000;
     var RECEIPT_LOOKUP_TIMEOUT_MS = 3000;
-    var ORIGINAL_CONFIRM_TIMEOUT_MS = 60000;
+    var ORIGINAL_CONFIRM_TIMEOUT_MS = 300000;
     var ORIGINAL_LOOKUP_INTERVAL_MS = 4000;
     var ORIGINAL_RECEIPT_ATTEMPT_KEY = "monsterLastOriginalReceiptAttemptV1";
     var preferredBaseUrl = BASE_URLS[0];
@@ -345,7 +345,8 @@
     function confirmsPrinted(result, request) {
         if (!result || result.ok === false ||
             (result.jobId && result.jobId !== request.jobId) ||
-            (result.orderNo && result.orderNo !== request.orderNo)) return false;
+            (result.orderNo && result.orderNo !== request.orderNo) ||
+            (result.mode && result.mode !== request.mode)) return false;
         var state = String(result.state || "").trim().toUpperCase();
         var status = String(result.status || "").trim().toUpperCase();
         if (state || status) return (!state || state === "PRINTED") && (!status || status === "PRINTED");
@@ -353,7 +354,12 @@
     }
 
     function lookupReceipt(jobId, orderNo) {
-        return api("/receipts/" + encodeURIComponent(jobId)).then(function (result) {
+        var path = "/receipts/" + encodeURIComponent(jobId);
+        return api(path).catch(function (error) {
+            if (typeof XMLHttpRequest === "undefined" || typeof fetch !== "function" ||
+                !canRetryDelivery(error)) throw error;
+            return fetchRequest(preferredBaseUrl, path, {});
+        }).then(function (result) {
             if (!result || result.ok === false || result.jobId !== jobId || result.orderNo !== orderNo) {
                 throw new Error("控制器回傳的列印工作或單號不符");
             }
@@ -413,6 +419,7 @@
             var retryAllowed = false;
             var sawJob = false;
             var lastError;
+            var retryUntil = Date.now() + RECEIPT_RESPONSE_TIMEOUT_MS * 2;
             var lookupTimer;
             var deadlineTimer = setTimeout(function () {
                 var error = new Error(lastError && lastError.message ||
@@ -472,7 +479,10 @@
                     else finish(lastError);
                 }, function (error) {
                     if (settled) return;
-                    if (error.code === "RECEIPT_NOT_FOUND" && retryAllowed && !sawJob) {
+                    // Both transports address the same Controller. Its persisted
+                    // job claim prevents a second serial write for this job ID.
+                    if (retryAllowed && !sawJob && Date.now() < retryUntil &&
+                        (error.code === "RECEIPT_NOT_FOUND" || canRetryDelivery(error))) {
                         retryAllowed = false;
                         send(true);
                     }
@@ -557,7 +567,7 @@
     }
 
     window.MonsterReceiptPrinter = {
-        version: "1.8-fix98-original-dispatch",
+        version: "1.9-fix103-original-dispatch",
         hasPairing: function () { return /^\d{8}$/.test(pairingKey()); },
         getStatus: getPrinterStatus,
         ensureReady: ensureReady,

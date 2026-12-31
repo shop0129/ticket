@@ -8,7 +8,7 @@
     var pageVersion = document.querySelector
         ? document.querySelector('meta[name="monster-app-version"]') : null;
     var pageBuild = /\bFIX[0-9]+[A-Z]*\b/.exec(pageVersion ? pageVersion.getAttribute("content") : "");
-    var BUILD = pageBuild ? pageBuild[0] : "FIX101";
+    var BUILD = pageBuild ? pageBuild[0] : "FIX102";
     var listeners = {};
     var logs = [];
     var MAX_LOGS = 300;

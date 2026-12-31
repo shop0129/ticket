@@ -82,7 +82,7 @@ function createTicketCard(id, ticket, status, readyImageSrc) {
         "\">\n<img src=\"" + imageSrc +
         "\" class=\"ticket-btn\" data-id=\"" + id +
         "\" alt=\"" + (ticket.title || "票券") +
-        "\" decoding=\"sync\">\n<div class=\"ticket-price\" id=\"price-" +
+        "\" decoding=\"async\">\n<div class=\"ticket-price\" id=\"price-" +
         id + "\">NT$" + Number(ticket.price || 0) +
         "</div>" + badge + "\n</div>\n";
 }
@@ -119,6 +119,8 @@ function preloadTicketImage(src) {
 
 function collectVisibleTicketEntries() {
     var entries = [];
+    var saleRule = window.MonsterSaleRule;
+    var saleOptions = { now: new Date() };
     var orderedTicketIds = (typeof getSortedTicketIds === "function")
         ? getSortedTicketIds()
         : Object.keys(ticketData || {}).sort(function (a, b) {
@@ -130,8 +132,12 @@ function collectVisibleTicketEntries() {
         var saleStatus;
         var category;
         if (!isTicketVisibleByBusinessMode(id, ticket)) return;
-        saleStatus = window.MonsterSaleRule
-            ? MonsterSaleRule.evaluate(id, ticket)
+        if (saleRule && saleRule.soldCounts && !saleOptions.soldCounts && ticket.saleRule &&
+            ticket.saleRule.enabled === true) {
+            saleOptions.soldCounts = saleRule.soldCounts(saleOptions.now);
+        }
+        saleStatus = saleRule
+            ? saleRule.evaluate(id, ticket, saleOptions)
             : { available: true, display: "normal", label: "可購買" };
         if (!saleStatus.available && saleStatus.display === "hidden") return;
         category = ticket.category || "other";
@@ -169,6 +175,43 @@ function commitTicketCatalog(entries, readyImages) {
     updateEmptyTicketCategories();
 }
 
+function updateTicketImages(entries, readyImages) {
+    var entriesById = Object.create(null);
+    entries.forEach(function (entry) {
+        entriesById[entry.id] = entry;
+    });
+    Object.keys(ticketCategoryMap).forEach(function (category) {
+        var container = document.getElementById(ticketCategoryMap[category]);
+        if (!container) return;
+        Array.prototype.forEach.call(container.querySelectorAll("img[data-id]"), function (image) {
+            var entry = entriesById[image.getAttribute("data-id")];
+            if (entry && readyImages[entry.imageSrc]) image.src = entry.imageSrc;
+        });
+    });
+}
+
+function warmCatalogImages(entries, sources, renderToken) {
+
+    function warmBatch(offset) {
+        if (renderToken !== ticketCatalogRenderToken || offset >= sources.length) {
+            return Promise.resolve();
+        }
+        var nextOffset = offset + 3;
+        return Promise.all(sources.slice(offset, nextOffset).map(preloadTicketImage))
+            .then(function (results) {
+                if (renderToken !== ticketCatalogRenderToken) return;
+                var readyImages = Object.create(null);
+                results.forEach(function (result) {
+                    readyImages[result.src] = result.ready;
+                });
+                updateTicketImages(entries, readyImages);
+                return warmBatch(nextOffset);
+            });
+    }
+
+    return warmBatch(0);
+}
+
 function renderTicketCatalog() {
     var renderToken = ++ticketCatalogRenderToken;
     var entries = collectVisibleTicketEntries();
@@ -187,15 +230,8 @@ function renderTicketCatalog() {
     });
     uniqueSources[TICKET_IMAGE_FALLBACK] = true;
     sources = Object.keys(uniqueSources);
-    ticketCatalogWarmPromise = Promise.all(
-        sources.map(preloadTicketImage)
-    ).then(function (results) {
-        var readyImages = {};
+    ticketCatalogWarmPromise = warmCatalogImages(entries, sources, renderToken).then(function () {
         if (renderToken !== ticketCatalogRenderToken) return false;
-        results.forEach(function (result) {
-            readyImages[result.src] = !!result.ready;
-        });
-        commitTicketCatalog(entries, readyImages);
         if (typeof CustomEvent === "function") {
             document.dispatchEvent(new CustomEvent("monster:ticket-images-ready"));
         }
