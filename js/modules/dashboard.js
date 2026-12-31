@@ -241,10 +241,13 @@ function renderAdminDashboard() {
     renderDashboardTopTickets(normal); renderDashboardHourlySales(normal); renderDashboardStaffSales(normal); renderDashboardRecentOrders();
     var status=document.getElementById('dashboardRealtimeStatus');if(status){status.textContent='● 已更新 '+new Date().toLocaleTimeString('zh-TW',{hour:'2-digit',minute:'2-digit'});}
 }
-document.addEventListener("click",function(event){var button=event.target.closest&&event.target.closest('[onclick*="adminHomePage"]');if(button)setTimeout(renderAdminDashboard,0);});
-window.addEventListener("focus",renderAdminDashboard);
-window.addEventListener("storage",function(event){if(event.key==='salesHistory')renderAdminDashboard();});
-document.addEventListener('monster:orders-updated',renderAdminDashboard);
-window.addEventListener('monster:dashboard-cloud-updated',renderAdminDashboard);
-renderAdminDashboard();
+function renderAdminDashboardIfVisible() {
+    var page = document.getElementById("adminHomePage");
+    if (page && page.classList.contains("active")) renderAdminDashboard();
+}
+window.addEventListener("focus",renderAdminDashboardIfVisible);
+window.addEventListener("storage",function(event){if(event.key==='salesHistory')renderAdminDashboardIfVisible();});
+window.addEventListener('monster:orders-updated',renderAdminDashboardIfVisible);
+window.addEventListener('monster:dashboard-cloud-updated',renderAdminDashboardIfVisible);
+renderAdminDashboardIfVisible();
 

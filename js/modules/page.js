@@ -422,6 +422,9 @@ function showPage(pageId) {
         page.classList.remove("active");
     });
     target.classList.add("active");
+    if (pageId === "adminHomePage" && typeof renderAdminDashboardIfVisible === "function") {
+        setTimeout(renderAdminDashboardIfVisible, 0);
+    }
     if (pageId === "homePage" && previousPage !== "homePage") {
         markHomeStable("show-page");
     }

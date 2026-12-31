@@ -158,16 +158,19 @@
     }
 
     function refreshMemberScreens(){
+        var memberPage = document.getElementById("memberManagerPage");
+        var historyPage = document.getElementById("memberHistoryPage");
 
         if(
             typeof renderMemberList === "function" &&
-            document.getElementById("memberManagerPage")
+            memberPage && memberPage.classList.contains("active")
         ){
             renderMemberList();
         }
 
         if(
             typeof renderMemberHistory === "function" &&
+            historyPage && historyPage.classList.contains("active") &&
             currentMemberHistoryId
         ){
             renderMemberHistory();
@@ -177,8 +180,8 @@
             renderSelectedMember();
         }
 
-        if(typeof renderAdminDashboard === "function"){
-            renderAdminDashboard();
+        if(typeof renderAdminDashboardIfVisible === "function"){
+            renderAdminDashboardIfVisible();
         }
     }
 

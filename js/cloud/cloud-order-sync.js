@@ -576,16 +576,15 @@
         var memberPage =
         document.getElementById("memberManagerPage");
 
+        var memberHistoryPage =
+        document.getElementById("memberHistoryPage");
+
         if(
             typeof renderSalesHistory === "function" &&
             salesPage &&
             salesPage.classList.contains("active")
         ){
             renderSalesHistory();
-        }
-
-        if(typeof renderAdminDashboard === "function"){
-            renderAdminDashboard();
         }
 
         if(typeof renderShiftReport === "function"){
@@ -610,6 +609,8 @@
 
         if(
             typeof renderMemberHistory === "function" &&
+            memberHistoryPage &&
+            memberHistoryPage.classList.contains("active") &&
             typeof currentMemberHistoryId !== "undefined" &&
             currentMemberHistoryId
         ){
